@@ -8327,6 +8327,406 @@ const InterviewTrackerPage = ({ loggedInUser }) => {
   );
 };
 
+// --- 增員活動（只有吳政翰看得到）：活動參與總表／分活動來賓／準增員追蹤 ---
+// 資料：recruit_events（每場活動：各主管出席狀況＋帶來的來賓）、recruit_prospects（準增員手動新增與手動打勾）
+// 主管名單＝尚豐主任以上；人員異動時改這裡即可 [姓名, 職級, 所屬區]
+const RE_MANAGERS = [
+  ['吳啟恩', '處經理', '處經理直轄'], ['許富智', '主任', '處經理直轄'], ['盧姵羽', '主任', '處經理直轄'],
+  ['吳啟宗', '區經理', '吳啟宗區'], ['葉怡雯', '主任', '吳啟宗區'], ['吳秀枝', '主任', '吳啟宗區'],
+  ['鄭逸斯', '區經理', '鄭逸斯區'], ['黃士哲', '襄理', '鄭逸斯區'], ['謝百惠', '主任', '鄭逸斯區'], ['楊雅婷', '主任', '鄭逸斯區'],
+  ['詹佳諺', '區經理', '詹佳諺區'], ['王富民', '主任', '詹佳諺區'],
+  ['陳柏君', '區經理', '陳柏君區'], ['黃婉婷', '主任', '陳柏君區'],
+  ['林立忠', '襄理', '林立忠區'],
+  ['吳政翰', '區經理', '吳政翰區'], ['莊唯妮', '主任', '吳政翰區'], ['陳鈺雯', '主任', '吳政翰區'], ['李冠葒', '主任', '吳政翰區'],
+  ['李青釗', '區經理', '李青釗區'], ['李子涵', '襄理', '李青釗區'], ['洪偉豪', '主任', '李青釗區'], ['黃小娥', '主任', '李青釗區'],
+];
+const RE_TEAMS = [...new Set(RE_MANAGERS.map(m => m[2]))];
+const RE_TYPES = ['創業說明會', '增員活動'];
+const RE_ATT = { in: { t: '出席', c: 'bg-emerald-500/25 text-emerald-300 border-emerald-400/40' }, leave: { t: '請假', c: 'bg-amber-500/20 text-amber-300 border-amber-400/40' }, absent: { t: '缺席', c: 'bg-rose-500/20 text-rose-300 border-rose-400/40' } };
+const RE_STEPS = [['cop', 'COP'], ['soft', '軟性活動'], ['temp', '臨時帳號'], ['deep', '深度面談'], ['inner', '內考'], ['outer', '外考'], ['reg', '登錄']];
+const reNorm = (s) => String(s || '').replace(/\s+/g, '').trim();
+const reSplit = (s) => String(s || '').split(/[、,，;；\n]+/).map(reNorm).filter(Boolean);
+const reDocId = (name) => reNorm(name).replace(/\//g, '-') || 'x';
+const reMD = (s) => { if (!s) return ''; const [, m, d] = String(s).split('-'); return `${+m}/${+d}`; };
+
+const RecruitEventEditor = ({ ev, onClose }) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const [date, setDate] = useState(ev?.date || today);
+  const [type, setType] = useState(ev?.type || RE_TYPES[0]);
+  const [name, setName] = useState(ev?.name || '');
+  const [att, setAtt] = useState(ev?.att || {});
+  const [guestTxt, setGuestTxt] = useState(() => { const g = ev?.guests || {}; const o = {}; Object.keys(g).forEach(k => { o[k] = (g[k] || []).join('、'); }); return o; });
+  const [saving, setSaving] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const setA = (m, v) => setAtt(a => { const n = { ...a }; if (n[m] === v) delete n[m]; else n[m] = v; return n; });
+  const save = async () => {
+    setSaving(true);
+    const guests = {};
+    Object.keys(guestTxt).forEach(k => { const l = reSplit(guestTxt[k]); if (l.length) guests[k] = l; });
+    const payload = { date, type, name: name.trim() || `${reMD(date)} ${type}`, att, guests, upd: new Date().toISOString() };
+    try {
+      if (ev?.id) await updateDoc(doc(db, 'recruit_events', ev.id), payload);
+      else await addDoc(collection(db, 'recruit_events'), { ...payload, createdAt: new Date().toISOString() });
+      onClose();
+    } catch (e) { console.error(e); setSaving(false); }
+  };
+  const del = async () => { try { await deleteDoc(doc(db, 'recruit_events', ev.id)); onClose(); } catch (e) { console.error(e); } };
+  const inN = Object.values(att).filter(v => v === 'in').length;
+  const gN = Object.keys(guestTxt).reduce((s, k) => s + reSplit(guestTxt[k]).length, 0);
+  return createPortal(
+    <div className="jf-tech jf-dark-m fixed inset-0 z-[200] bg-black/70 backdrop-blur-sm flex items-start justify-center p-0 md:p-8 overflow-y-auto" onClick={onClose}>
+      <div className="w-full max-w-[720px] min-h-full md:min-h-0 md:rounded-3xl bg-[#0b1020] border border-white/10 text-white" onClick={e => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-[#0b1020]/95 backdrop-blur px-4 pt-4 pb-3 border-b border-white/[0.06] md:rounded-t-3xl">
+          <div className="flex items-center justify-between">
+            <p className="text-[17px] font-bold">{ev?.id ? '編輯活動' : '新增活動'}</p>
+            <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center"><X size={16} /></button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <input type="date" value={date} onChange={e => setDate(e.target.value)} className="h-10 px-3 rounded-xl text-[14px]" />
+            <select value={type} onChange={e => setType(e.target.value)} className="h-10 px-2 rounded-xl text-[14px]">
+              {RE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder={`活動名稱（空白就用「${reMD(date)} ${type}」）`} className="w-full h-10 px-3 rounded-xl text-[14px] mt-2" />
+          <p className="text-[11.5px] text-white/45 mt-2">出席 {inN} 位・來賓 {gN} 位　｜　再點一次可取消選擇；來賓名字用「、」隔開</p>
+        </div>
+        <div className="px-4 py-3 space-y-4">
+          {RE_TEAMS.map(tm => (
+            <div key={tm}>
+              <p className="text-[12px] font-bold text-white/45 mb-1.5">{tm}</p>
+              <div className="space-y-1.5">
+                {RE_MANAGERS.filter(m => m[2] === tm).map(([m, title]) => (
+                  <div key={m} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14px] font-bold w-[4.5em] shrink-0">{m}</span>
+                      <span className="text-[10.5px] text-white/35 w-8 shrink-0">{title}</span>
+                      <div className="flex gap-1.5 ml-auto">
+                        {Object.entries(RE_ATT).map(([k, a]) => (
+                          <button key={k} onClick={() => setA(m, k)} className={`h-8 px-3 rounded-full text-[12.5px] font-bold border ${att[m] === k ? a.c : 'border-white/10 text-white/45'}`}>{a.t}</button>
+                        ))}
+                      </div>
+                    </div>
+                    {(att[m] === 'in' || guestTxt[m]) && (
+                      <input value={guestTxt[m] || ''} onChange={e => setGuestTxt(g => ({ ...g, [m]: e.target.value }))} placeholder="帶來的來賓，例如：王小明、林美華" className="w-full h-9 px-3 rounded-xl text-[13px] mt-2" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="sticky bottom-0 bg-[#0b1020]/95 backdrop-blur px-4 py-3 border-t border-white/[0.06] flex gap-2 md:rounded-b-3xl">
+          {ev?.id && (confirmDel
+            ? <button onClick={del} className="h-11 px-4 rounded-xl bg-rose-500 text-white font-bold text-[14px]">確定刪除</button>
+            : <button onClick={() => setConfirmDel(true)} className="h-11 w-11 rounded-xl bg-white/10 flex items-center justify-center text-rose-300"><Trash2 size={16} /></button>)}
+          <button onClick={save} disabled={saving} className="flex-1 h-11 rounded-xl bg-amber-400 text-[#1a1300] font-bold text-[15px] disabled:opacity-50">{saving ? '儲存中…' : '儲存'}</button>
+        </div>
+      </div>
+    </div>, document.body);
+};
+
+const RecruitEventsPage = ({ loggedInUser, recruits }) => {
+  const allowed = loggedInUser?.name === '吳政翰';
+  const [tab, setTab] = useState('summary');
+  const [events, setEvents] = useState([]);
+  const [pros, setPros] = useState([]);
+  const [ivs, setIvs] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [typeF, setTypeF] = useState('');
+  const [selEv, setSelEv] = useState('');
+  const [mgrF, setMgrF] = useState('');
+  const [q, setQ] = useState('');
+  const [cardOf, setCardOf] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [newP, setNewP] = useState({ name: '', by: '' });
+  const [rmId, setRmId] = useState(null);
+
+  useEffect(() => {
+    if (!allowed) return;
+    const u1 = onSnapshot(collection(db, 'recruit_events'), s => { setEvents(s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')))); setLoaded(true); }, e => { console.error(e); setLoaded(true); });
+    const u2 = onSnapshot(collection(db, 'recruit_prospects'), s => setPros(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.error(e));
+    const u3 = onSnapshot(collection(db, 'interview_records'), s => setIvs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.error(e));
+    return () => { u1(); u2(); u3(); };
+  }, [allowed]);
+
+  // ---- 總表 ----
+  const evShown = events.filter(e => !typeF || e.type === typeF);
+  const stat = useMemo(() => {
+    const o = {};
+    RE_MANAGERS.forEach(([m]) => { o[m] = { in: 0, leave: 0, absent: 0, g: 0 }; });
+    evShown.forEach(e => RE_MANAGERS.forEach(([m]) => { const a = e.att?.[m]; if (a && o[m][a] !== undefined) o[m][a]++; o[m].g += (e.guests?.[m] || []).length; }));
+    return o;
+  }, [evShown]);
+  const pct = (m) => evShown.length ? Math.round(stat[m].in / evShown.length * 100) : 0;
+
+  // ---- 準增員：活動來賓自動帶入＋手動新增；打勾＝自動判斷，手動可改 ----
+  const prospects = useMemo(() => {
+    const map = {};
+    const ensure = (nm) => { const k = reNorm(nm); if (!k) return null; if (!map[k]) map[k] = { key: k, name: k, by: '', last: '', cop: false, soft: false, evs: [] }; return map[k]; };
+    events.forEach(e => Object.entries(e.guests || {}).forEach(([m, list]) => (list || []).forEach(g => {
+      const p = ensure(g); if (!p) return;
+      if (!p.by) p.by = m;
+      if (e.type === '創業說明會') p.cop = true;
+      if (e.type === '增員活動') p.soft = true;
+      if (String(e.date) > p.last) p.last = String(e.date);
+      p.evs.push(e);
+    })));
+    pros.forEach(d => { const p = ensure(d.name); if (!p) return; p.doc = d; if (d.by) p.by = d.by; const c = String(d.createdAt || '').slice(0, 10); if (!p.last) p.last = c; });
+    const tempSet = new Set((recruits || []).map(r => reNorm(r.name)));
+    const ivMap = {};
+    ivs.forEach(r => { const k = reNorm(r.cand); if (!k) return; if (!ivMap[k] || String(r.at || '') > String(ivMap[k].at || '')) ivMap[k] = r; });
+    return Object.values(map).filter(p => !p.doc?.hidden).map(p => {
+      const iv = ivMap[p.key];
+      const auto = { cop: p.cop, soft: p.soft, temp: tempSet.has(p.key), deep: !!iv, inner: !!iv?.doneInner, outer: !!iv?.doneOuter, reg: !!iv?.doneReg };
+      const man = p.doc?.manual || {};
+      const val = {}; RE_STEPS.forEach(([k]) => { val[k] = man[k] !== undefined ? !!man[k] : auto[k]; });
+      return { ...p, iv, auto, man, val, n: RE_STEPS.filter(([k]) => val[k]).length };
+    }).sort((a, b) => String(b.last).localeCompare(String(a.last)) || a.name.localeCompare(b.name));
+  }, [events, pros, recruits, ivs]);
+  const proShown = prospects.filter(p => (!mgrF || p.by === mgrF) && (!q.trim() || p.name.includes(reNorm(q))));
+
+  const toggle = async (p, k) => {
+    const next = !p.val[k];
+    const man = { ...p.man };
+    if (next === p.auto[k]) delete man[k]; else man[k] = next;
+    try { await setDoc(doc(db, 'recruit_prospects', p.doc?.id || reDocId(p.name)), { name: p.name, manual: man, upd: new Date().toISOString(), ...(p.doc ? {} : { createdAt: new Date().toISOString() }) }, { merge: true }); } catch (e) { console.error(e); }
+  };
+  const addProspect = async () => {
+    const nm = reNorm(newP.name); if (!nm) return;
+    try { await setDoc(doc(db, 'recruit_prospects', reDocId(nm)), { name: nm, by: newP.by || '', hidden: false, createdAt: new Date().toISOString() }, { merge: true }); setNewP({ name: '', by: '' }); setAdding(false); } catch (e) { console.error(e); }
+  };
+  const removeProspect = async (p) => {
+    try {
+      if (p.evs.length) await setDoc(doc(db, 'recruit_prospects', p.doc?.id || reDocId(p.name)), { name: p.name, hidden: true }, { merge: true });
+      else await deleteDoc(doc(db, 'recruit_prospects', p.doc.id));
+      setRmId(null);
+    } catch (e) { console.error(e); }
+  };
+
+  if (!allowed) return null;
+  const glass = 'rounded-3xl border border-white/10 bg-white/[0.06]';
+  const evSel = events.find(e => e.id === selEv) || events[events.length - 1];
+  const TABS = [['summary', '參與總表'], ['guests', '分活動來賓'], ['track', '準增員追蹤']];
+
+  return (
+    <div className="text-white animate-fade-in space-y-3 pb-6">
+      <div className="pt-1 flex items-end gap-3">
+        <div className="mr-auto">
+          <h1 className="text-[26px] md:text-[28px] font-bold tracking-tight leading-none">增員活動</h1>
+          <p className="text-[12px] text-white/50 mt-2">創業說明會、增員活動的主管參與與來賓追蹤，只有你看得到</p>
+        </div>
+        <button onClick={() => setEditing({})} className="h-10 px-4 rounded-full bg-amber-400 text-[#1a1300] font-bold text-[13.5px] flex items-center gap-1.5 shrink-0"><Plus size={16} />新增活動</button>
+      </div>
+      <div className="flex gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/10">
+        {TABS.map(([k, t]) => <button key={k} onClick={() => setTab(k)} className={`flex-1 h-9 rounded-xl text-[13.5px] font-bold ${tab === k ? 'bg-white text-gray-900' : 'text-white/60'}`}>{t}</button>)}
+      </div>
+      {!loaded && <p className="text-center text-[13px] text-white/40 py-8">載入中…</p>}
+
+      {loaded && tab === 'summary' && (
+        <div className={`${glass} p-3.5`}>
+          <div className="flex items-center gap-2 mb-3">
+            <p className="text-[14px] font-bold mr-auto">參與總表 <span className="text-white/40 font-normal text-[12px]">{evShown.length} 場</span></p>
+            <select value={typeF} onChange={e => setTypeF(e.target.value)} className="h-9 px-2 rounded-xl text-[13px]">
+              <option value="">全部類型</option>
+              {RE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          {evShown.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8">還沒有活動，按右上「新增活動」開始記錄</p> : (
+            <div className="overflow-x-auto no-scrollbar -mx-1">
+              <table className="border-separate border-spacing-0 text-[12.5px] min-w-full">
+                <thead>
+                  <tr className="text-white/45 text-[11px]">
+                    <th className="sticky left-0 z-[1] bg-[#121726] text-left font-bold px-2 py-2 min-w-[76px]">主管</th>
+                    <th className="px-1.5 py-2 font-bold whitespace-nowrap">出席率</th>
+                    <th className="px-1.5 py-2 font-bold whitespace-nowrap">來賓</th>
+                    {evShown.map(e => (
+                      <th key={e.id} className="px-1 py-1.5 font-bold whitespace-nowrap">
+                        <button onClick={() => setEditing(e)} className="leading-tight active:opacity-60">
+                          <span className="block text-white/80 text-[12px]">{reMD(e.date)}</span>
+                          <span className={`block text-[10px] ${e.type === '創業說明會' ? 'text-amber-300/80' : 'text-sky-300/80'}`}>{e.type === '創業說明會' ? '說明會' : '活動'}</span>
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {RE_TEAMS.map(tm => {
+                    const ms = RE_MANAGERS.filter(m => m[2] === tm).map(m => m[0]);
+                    const tg = ms.reduce((s, m) => s + stat[m].g, 0);
+                    return (
+                      <React.Fragment key={tm}>
+                        <tr className="bg-white/[0.05]">
+                          <td className="sticky left-0 z-[1] bg-[#1a2032] px-2 py-1.5 text-[11.5px] font-bold text-white/70 whitespace-nowrap">{tm}</td>
+                          <td className="px-1.5 py-1.5"></td>
+                          <td className="px-1.5 py-1.5 text-center font-bold tabular-nums text-white/70">{tg}</td>
+                          {evShown.map(e => { const n = ms.filter(m => e.att?.[m] === 'in').length; const g = ms.reduce((s, m) => s + (e.guests?.[m] || []).length, 0); return <td key={e.id} className="px-1 py-1.5 text-center text-[10.5px] text-white/50 tabular-nums whitespace-nowrap">{n}/{ms.length}{g ? `・${g}` : ''}</td>; })}
+                        </tr>
+                        {ms.map(m => (
+                          <tr key={m} className="border-b border-white/5">
+                            <td className="sticky left-0 z-[1] bg-[#121726] px-2 py-2 font-bold whitespace-nowrap border-b border-white/[0.05]">{m}</td>
+                            <td className={`px-1.5 py-2 text-center tabular-nums font-bold border-b border-white/[0.05] ${pct(m) >= 80 ? 'text-emerald-300' : pct(m) < 50 ? 'text-rose-300' : 'text-white/80'}`}>{pct(m)}%</td>
+                            <td className="px-1.5 py-2 text-center tabular-nums font-bold text-amber-300 border-b border-white/[0.05]">{stat[m].g}</td>
+                            {evShown.map(e => {
+                              const a = e.att?.[m]; const g = (e.guests?.[m] || []).length;
+                              return (
+                                <td key={e.id} className="px-1 py-1.5 text-center border-b border-white/[0.05]">
+                                  {a === 'in' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 px-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold tabular-nums">✓{g ? <span className="ml-0.5 text-amber-300">{g}</span> : ''}</span>
+                                    : a === 'leave' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 rounded-lg bg-amber-500/15 text-amber-300 font-bold">假</span>
+                                    : a === 'absent' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 rounded-lg bg-rose-500/15 text-rose-300 font-bold">✗</span>
+                                    : <span className="text-white/20">{g ? <span className="text-amber-300 font-bold">{g}</span> : '—'}</span>}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-[10.5px] text-white/35 mt-3 leading-snug">✓＝出席，旁邊金色數字＝帶來的來賓數；假＝請假；✗＝缺席。區列的「3/4・2」＝4 位主管出席 3 位、帶 2 位來賓。點日期可以編輯那一場。</p>
+        </div>
+      )}
+
+      {loaded && tab === 'guests' && (
+        <div className={`${glass} p-3.5`}>
+          {events.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8">還沒有活動</p> : (<>
+            <div className="flex items-center gap-2 mb-3">
+              <select value={evSel?.id || ''} onChange={e => setSelEv(e.target.value)} className="h-10 px-2 rounded-xl text-[13.5px] flex-1 min-w-0">
+                {[...events].reverse().map(e => <option key={e.id} value={e.id}>{reMD(e.date)}・{e.name}</option>)}
+              </select>
+              <button onClick={() => setEditing(evSel)} className="h-10 px-3 rounded-xl bg-white/10 text-[13px] font-bold flex items-center gap-1 shrink-0"><Edit3 size={14} />編輯</button>
+            </div>
+            {evSel && (() => {
+              const all = RE_MANAGERS.map(m => m[0]);
+              const inN = all.filter(m => evSel.att?.[m] === 'in').length;
+              const gN = all.reduce((s, m) => s + (evSel.guests?.[m] || []).length, 0);
+              const by = (v) => all.filter(m => evSel.att?.[m] === v);
+              const none = all.filter(m => !evSel.att?.[m] && !(evSel.guests?.[m] || []).length);
+              return (<>
+                <div className="grid grid-cols-3 gap-2 mb-3">
+                  <div className="rounded-2xl bg-white/[0.06] px-3 py-2"><p className="text-[10.5px] text-white/50">類型</p><p className={`text-[14px] font-bold mt-0.5 ${evSel.type === '創業說明會' ? 'text-amber-300' : 'text-sky-300'}`}>{evSel.type}</p></div>
+                  <div className="rounded-2xl bg-emerald-500/15 px-3 py-2"><p className="text-[10.5px] text-emerald-200/80">主管出席</p><p className="text-[20px] font-bold tabular-nums leading-tight">{inN}<span className="text-[12px] text-white/50 ml-0.5">/ {all.length}</span></p></div>
+                  <div className="rounded-2xl bg-amber-500/15 px-3 py-2"><p className="text-[10.5px] text-amber-200/80">來賓</p><p className="text-[20px] font-bold tabular-nums leading-tight">{gN}<span className="text-[12px] text-white/50 ml-0.5">位</span></p></div>
+                </div>
+                <div className="space-y-3">
+                  {RE_TEAMS.map(tm => {
+                    const ms = RE_MANAGERS.filter(m => m[2] === tm && (evSel.guests?.[m[0]] || []).length).map(m => m[0]);
+                    if (!ms.length) return null;
+                    return (
+                      <div key={tm}>
+                        <p className="text-[12px] font-bold text-white/45 mb-1.5">{tm}</p>
+                        <div className="space-y-1.5">
+                          {ms.map(m => (
+                            <div key={m} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 flex items-start gap-3">
+                              <span className="text-[14px] font-bold w-[4.5em] shrink-0 pt-0.5">{m}</span>
+                              <div className="flex flex-wrap gap-1.5 flex-1">
+                                {evSel.guests[m].map(g => <span key={g} className="px-2.5 py-1 rounded-full bg-amber-400/15 text-amber-200 text-[13px] font-bold">{g}</span>)}
+                              </div>
+                              <span className="text-[12px] text-white/40 tabular-nums shrink-0 pt-1">{evSel.guests[m].length} 位</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {gN === 0 && <p className="text-center text-[13px] text-white/40 py-4">這場還沒有登記來賓</p>}
+                </div>
+                <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-1 text-[12px] leading-relaxed">
+                  {by('in').filter(m => !(evSel.guests?.[m] || []).length).length > 0 && <p><span className="text-emerald-300/80 font-bold">出席未帶來賓：</span><span className="text-white/60">{by('in').filter(m => !(evSel.guests?.[m] || []).length).join('、')}</span></p>}
+                  {by('leave').length > 0 && <p><span className="text-amber-300/80 font-bold">請假：</span><span className="text-white/60">{by('leave').join('、')}</span></p>}
+                  {by('absent').length > 0 && <p><span className="text-rose-300/80 font-bold">缺席：</span><span className="text-white/60">{by('absent').join('、')}</span></p>}
+                  {none.length > 0 && <p><span className="text-white/40 font-bold">未填：</span><span className="text-white/40">{none.join('、')}</span></p>}
+                </div>
+              </>);
+            })()}
+          </>)}
+        </div>
+      )}
+
+      {loaded && tab === 'track' && (<>
+        <div className="grid grid-cols-4 md:grid-cols-7 gap-1.5">
+          {RE_STEPS.map(([k, t]) => (
+            <div key={k} className={`${glass} rounded-2xl px-2 py-2 text-center`}>
+              <p className="text-[10.5px] text-white/50 whitespace-nowrap">{t}</p>
+              <p className="text-[20px] font-bold tabular-nums leading-tight">{prospects.filter(p => p.val[k]).length}</p>
+            </div>
+          ))}
+        </div>
+        <div className={`${glass} p-3.5`}>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <p className="text-[14px] font-bold mr-auto">準增員追蹤 <span className="text-white/40 font-normal text-[12px]">{proShown.length} 位</span></p>
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋姓名" className="h-9 px-3 rounded-xl text-[13px] w-28" />
+            <select value={mgrF} onChange={e => setMgrF(e.target.value)} className="h-9 px-2 rounded-xl text-[13px]">
+              <option value="">全部主管</option>
+              {RE_MANAGERS.map(([m]) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <button onClick={() => setAdding(a => !a)} className="h-9 px-3 rounded-xl bg-white/10 text-[13px] font-bold flex items-center gap-1"><UserPlus size={14} />新增</button>
+          </div>
+          {adding && (
+            <div className="flex gap-2 mb-3">
+              <input value={newP.name} onChange={e => setNewP(p => ({ ...p, name: e.target.value }))} placeholder="姓名" className="h-10 px-3 rounded-xl text-[14px] flex-1 min-w-0" />
+              <select value={newP.by} onChange={e => setNewP(p => ({ ...p, by: e.target.value }))} className="h-10 px-2 rounded-xl text-[13.5px] w-28">
+                <option value="">接觸主管</option>
+                {RE_MANAGERS.map(([m]) => <option key={m} value={m}>{m}</option>)}
+              </select>
+              <button onClick={addProspect} className="h-10 px-4 rounded-xl bg-amber-400 text-[#1a1300] font-bold text-[14px] shrink-0">加入</button>
+            </div>
+          )}
+          {prospects.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8 leading-relaxed">還沒有準增員。<br />活動裡登記的來賓會自動出現在這裡，也可以按「新增」手動加入。</p> : (
+            <div className="overflow-x-auto no-scrollbar -mx-1">
+              <table className="border-separate border-spacing-0 text-[12.5px] min-w-full">
+                <thead>
+                  <tr className="text-white/45 text-[11px]">
+                    <th className="sticky left-0 z-[1] bg-[#121726] text-left font-bold px-2 py-2 min-w-[96px]">姓名</th>
+                    {RE_STEPS.map(([k, t]) => <th key={k} className="px-1 py-2 font-bold whitespace-nowrap">{t}</th>)}
+                    <th className="px-1 py-2"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {proShown.map(p => (
+                    <tr key={p.key}>
+                      <td className="sticky left-0 z-[1] bg-[#121726] px-2 py-2 border-b border-white/[0.05] whitespace-nowrap">
+                        <span className="flex items-center gap-1.5">
+                          <b className="text-[14px]">{p.name}</b>
+                          {p.iv?.cardHtml && <button onClick={() => setCardOf(p.iv)} className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300">職涯卡</button>}
+                        </span>
+                        <span className="block text-[10.5px] text-white/40 mt-0.5">{p.by || '—'}{p.last ? `・${reMD(p.last)}` : ''}</span>
+                      </td>
+                      {RE_STEPS.map(([k]) => {
+                        const on = p.val[k]; const manual = p.man[k] !== undefined;
+                        return (
+                          <td key={k} className="px-1 py-1.5 text-center border-b border-white/[0.05]">
+                            <button onClick={() => toggle(p, k)} className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border ${on ? (manual ? 'bg-amber-400/25 border-amber-400/50 text-amber-300' : 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300') : (manual ? 'border-dashed border-white/25 text-white/20' : 'border-white/10 text-transparent')}`}>
+                              <CheckCircle2 size={16} />
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="px-1 py-1.5 text-center border-b border-white/[0.05]">
+                        {rmId === p.key
+                          ? <button onClick={() => removeProspect(p)} className="h-7 px-2 rounded-lg bg-rose-500 text-white text-[11px] font-bold whitespace-nowrap">移除</button>
+                          : <button onClick={() => setRmId(p.key)} className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-white/30"><Trash2 size={13} /></button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-[10.5px] text-white/35 mt-3 leading-snug">綠色勾＝App 自動判斷：COP／軟性活動看活動來賓名單；臨時帳號看組織裡的臨時帳號；深度面談看尚豐領航有沒有他的職涯卡；內考、外考、登錄看面談紀錄的完成狀態。金色勾＝你手動打的；虛線框＝你手動取消。姓名要跟職涯卡、臨時帳號寫得一樣才對得上。</p>
+        </div>
+      </>)}
+
+      {editing && <RecruitEventEditor ev={editing.id ? editing : null} onClose={() => setEditing(null)} />}
+      {cardOf && <InterviewCardModal html={cardOf.cardHtml} name={cardOf.cand || ''} onClose={() => setCardOf(null)} />}
+    </div>
+  );
+};
+
 // --- 戰情室：本月待收／要收（取代保費金額分佈）---
 // 待收＝已受理、尚未發單的案件（受理中）；要收＝預計本月成交的商機（商機追蹤裡預計成交日在本月）
 const WarCollectPanel = ({ summary, deals, visibleIds, today, money, onSelect, dense }) => {
@@ -17775,6 +18175,7 @@ const App = () => {
     { id: 'team', label: '組織架構', icon: Users },
     { id: 'recruitment', label: '增員儀表板', icon: UserPlus },
     ...(isTeamScheduleViewer ? [{ id: 'interviews', label: '面談追蹤', icon: MessageSquare }] : []),
+    ...(isTeamScheduleViewer ? [{ id: 'recruitEvents', label: '增員活動', icon: Award }] : []),
     { id: 'wiki', label: '知識庫', icon: BookOpen },
     { id: 'training', label: '新人培訓', icon: ClipboardCheck },
     ...(loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) ? [{ id: 'settings', label: '競賽設定', icon: Settings }] : [])
@@ -17862,6 +18263,7 @@ const App = () => {
         {activeTab === 'team' && <OrgChart team={team} allTeam={allTeam} recruits={recruits} records={records} activities={activities} />}
         {activeTab === 'recruitment' && <RecruitmentDashboard recruits={recruits} team={team} user={user} />}
         {activeTab === 'interviews' && isTeamScheduleViewer && <InterviewTrackerPage loggedInUser={loggedInUser} />}
+        {activeTab === 'recruitEvents' && isTeamScheduleViewer && <RecruitEventsPage loggedInUser={loggedInUser} recruits={recruits} />}
         {(activeTab === 'wiki' || activeTab === 'guide') && <KnowledgeBase key={activeTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} />}
         {activeTab === 'training' && <TrainingChecklistPage team={team} />}
         {activeTab === 'settings' && loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) && <SettingsPage rankTargets={rankTargets} doubleAwardTargets={doubleAwardTargets} />}
