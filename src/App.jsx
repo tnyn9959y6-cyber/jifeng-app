@@ -4,6 +4,12 @@ import {
   LayoutDashboard, 
   Users, 
   FileText, 
+  BedDouble,
+  Bandage,
+  Accessibility,
+  HeartPulse,
+  Car,
+  Umbrella,
   BookOpen, 
   ArrowRight,
   Check,
@@ -22,6 +28,11 @@ import {
   CheckSquare,
   Square,
   Clock,
+  Handshake,
+  ScrollText,
+  Flame,
+  Bookmark,
+  Home as KbHomeIcon,
   X,
   PieChart as PieChartIcon,
   BarChart as BarChartIcon,
@@ -2630,6 +2641,77 @@ const BatchEntryModal = ({ isOpen, onClose, team, records, onSubmit }) => {
   );
 };
 
+// --- 共用：日出主視覺橫幅（照片放 public/hero/；缺圖時只剩漸層，不會壞版）---
+const SunHero = ({ src, imgClass = '', pos = 'right center', className = '', children }) => {
+  const [bad, setBad] = useState(false);
+  const mask = 'linear-gradient(to right, transparent 0%, rgba(0,0,0,.85) 42%, #000 62%)';
+  return (
+    <div className={`relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#0a1230] via-[#0e1938] to-[#1b2754] ${className}`}>
+      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 90% 75%, rgba(251,146,60,.34), transparent 58%)' }} />
+      {src && !bad && <img src={src} alt="" draggable={false} onError={() => setBad(true)} className={`absolute inset-y-0 right-0 h-full w-auto max-w-[66%] object-cover pointer-events-none ${imgClass}`} style={{ objectPosition: pos, WebkitMaskImage: mask, maskImage: mask }} />}
+      <div className="relative">{children}</div>
+    </div>
+  );
+};
+const SCRIPT_FONT = { fontFamily: '"Kaiti TC","STKaiti","KaiTi","DFKai-SB","BiauKai",serif', fontStyle: 'italic' };
+
+// 金額：以「萬」顯示（128 萬、1,280 萬）
+const wanFmt = (n) => { const w = (Number(n) || 0) / 10000; return (w >= 100 ? Math.round(w) : Math.round(w * 10) / 10).toLocaleString('en-US') + ' 萬'; };
+// 較上期變化：上期是 0 時不算百分比
+const deltaPct = (cur, prev) => (prev > 0 ? Math.round((cur - prev) / prev * 100) : null);
+const monthInRange = (d, from, to) => typeof d === 'string' && d >= from && d <= to;
+
+// 全隊的個人目標（每人每月實收保費目標、增員目標）。本月有設定用本月；沒有沿用「上次設定」；都沒有用預設值。
+const usePersonalGoalsMap = () => {
+  const [map, setMap] = useState({});
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'personal_goals'), (snap) => {
+      const m = {}; snap.docs.forEach(d => { m[d.id] = d.data(); }); setMap(m);
+    }, (e) => console.error(e));
+    return () => unsub();
+  }, []);
+  return useMemo(() => (id, month) => normalizeGoals(map[`${id}_${month}`] || map[`${id}_default`] || {}), [map]);
+};
+
+// 量容器寬度，讓圖表用 1:1 的字級畫（手機上字不會縮到看不見）
+const useBoxWidth = () => {
+  const ref = useRef(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(() => { if (ref.current) setW(ref.current.clientWidth); });
+    ro.observe(ref.current); setW(ref.current.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+};
+
+const CenterScroll = ({ dep, className, children }) => {
+  const ref = useRef(null);
+  useEffect(() => { const el = ref.current; if (el) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2); }, [dep]);
+  return <div ref={ref} className={className}>{children}</div>;
+};
+const GLASS = 'rounded-3xl border border-white/10 bg-white/[0.05] backdrop-blur-xl';
+
+const useIsMd = () => {
+  const q = '(min-width: 768px)';
+  const [v, setV] = useState(() => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(q).matches);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia(q); const f = () => setV(mq.matches);
+    f(); mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener(f);
+    return () => { mq.removeEventListener ? mq.removeEventListener('change', f) : mq.removeListener(f); };
+  }, []);
+  return v;
+};
+// 變化量：正綠負紅，沒有比較基準時顯示「—」
+const Delta = ({ v, suffix = '', zero = '持平' }) => v === null || v === undefined
+  ? <span className="text-white/35">—</span>
+  : v === 0 ? <span className="text-white/40">{zero}</span>
+  : <span className={v > 0 ? 'text-emerald-400' : 'text-rose-400'}>{v > 0 ? '↑' : '↓'} {Math.abs(v)}{suffix}</span>;
+const MdrtBadge = ({ small }) => <span className={`inline-flex items-center gap-1 font-bold rounded-full border border-amber-300/50 text-amber-200 bg-amber-400/10 ${small ? 'text-[9px] px-1.5 py-px' : 'text-[11px] px-2 py-0.5'}`}><Award size={small ? 9 : 11} />MDRT</span>;
+const orgStatus = (m) => m.status === 'resigned' ? { t: '離職', c: 'text-white/50 bg-white/10 border-white/15' } : m.preboarding ? { t: '職前', c: 'text-amber-300 bg-amber-500/15 border-amber-400/30' } : { t: '在職', c: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/30' };
+
 // --- OrgChart Component (Replaces generic team view) ---
 // --- 組織星圖：誰屬於誰一眼看懂。處經理是恆星、主管是行星、組員是衛星；點行星看介紹 ---
 const ORG_RANK_STYLE = {
@@ -2652,9 +2734,9 @@ const shadeHex = (hex, amt) => {
   return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 };
 
-const OrgChart = ({ team, allTeam, recruits, records, activities }) => <OrgChartManage team={team} allTeam={allTeam || team} recruits={recruits} records={records || []} activities={activities || []} />;
+const OrgChart = ({ team, allTeam, recruits, records, activities, onDetail }) => <OrgChartManage team={team} allTeam={allTeam || team} recruits={recruits} records={records || []} activities={activities || []} onDetail={onDetail} />;
 
-const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
+const OrgChartManage = ({ team, allTeam, recruits, records, activities, onDetail }) => {
   const [editMember, setEditMember] = useState(null);
   const [deleteInfo, setDeleteInfo] = useState(null);
   const [newMember, setNewMember] = useState({ name: '', role: '業務代表', parentId: '', type: '正式人員', preboarding: false });
@@ -2662,6 +2744,56 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
   const [newPassword, setNewPassword] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetMsg, setResetMsg] = useState('');
+
+  // ── 版面狀態與統計（新版組織架構）──
+  const isMd = useIsMd();
+  const today = getTodayDate();
+  const month = today.slice(0, 7);
+  const prevMonth = planShiftMonth(month, -1);
+  const goalOf = usePersonalGoalsMap();
+  const [view, setView] = useState('chart');
+  const [q, setQ] = useState('');
+  const [fRank, setFRank] = useState('');
+  const [fStatus, setFStatus] = useState('active');
+  const [fParent, setFParent] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+  const listRef = useRef(null);
+
+  const activeAll = useMemo(() => allTeam.filter(m => m.status !== 'resigned'), [allTeam]);
+  const isRootM = (m) => !m.parentId || m.parentId === 0 || m.parentId === '0' || !activeAll.some(t => t.id == m.parentId);
+  const leader = useMemo(() => [...activeAll.filter(isRootM)].sort((a, b) => orgRankIdx(a.role) - orgRankIdx(b.role))[0] || null, [activeAll]);
+  const managers = useMemo(() => activeAll.filter(m => activeAll.some(c => String(c.parentId) === String(m.id))), [activeAll]);
+
+  const st = useMemo(() => {
+    const ids = new Set(team.map(m => String(m.id)));
+    const sumIn = (mo) => records.filter(r => ids.has(String(r.agentId)) && String(r.date || '').startsWith(mo)).reduce((a, r) => a + (Number(r.premium) || 0), 0);
+    const cur = sumIn(month), prev = sumIn(prevMonth);
+    const target = team.reduce((a, m) => a + goalOf(m.id, month).salesTarget, 0);
+    const recruitTarget = team.reduce((a, m) => a + goalOf(m.id, month).recruitTarget, 0);
+    const newMembers = activeAll.filter(m => String(m.promotionDates?.registered || '').startsWith(month)).length;
+    const pendRec = (recruits || []).filter(r => !r.isPromoted);
+    const newRec = pendRec.filter(r => String(r.createdAt || '').startsWith(month)).length;
+    const perCap = team.length ? cur / team.length : 0;
+    const prevPerCap = team.length ? prev / team.length : 0;
+    return { cur, prev, target, recruitTarget, newMembers, pendRec: pendRec.length, newRec, total: activeAll.length, formal: team.length,
+      rate: target > 0 ? Math.round(cur / target * 100) : 0, perCap, perCapDelta: deltaPct(perCap, prevPerCap), curDelta: deltaPct(cur, prev) };
+  }, [records, team, activeAll, recruits, goalOf, month, prevMonth]);
+
+  const filtersOn = !!(q.trim() || fRank || fParent || fStatus !== 'active');
+  const matches = (m) => {
+    const s = q.trim();
+    if (s && !(String(m.name || '').includes(s) || String(m.role || '').includes(s))) return false;
+    if (fRank && m.role !== fRank) return false;
+    if (fParent && String(m.parentId) !== fParent && String(m.id) !== fParent) return false;
+    const resigned = m.status === 'resigned';
+    if (fStatus === 'active') return !resigned;
+    if (fStatus === 'formal') return !resigned && !m.preboarding;
+    if (fStatus === 'pre') return !resigned && !!m.preboarding;
+    if (fStatus === 'resigned') return resigned;
+    return true;
+  };
+  const listRows = useMemo(() => allTeam.filter(matches).sort((a, b) => orgRankIdx(a.role) - orgRankIdx(b.role) || String(a.name).localeCompare(String(b.name))), [allTeam, q, fRank, fStatus, fParent]);
+  const parentName = (m) => (allTeam.find(t => String(t.id) === String(m.parentId)) || {}).name || '—';
 
   const handleUpdateMember = async () => {
      if (!editMember) return;
@@ -2671,7 +2803,8 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
           position: editMember.role,
           parentId: editMember.parentId || 0,
           promotionDates: editMember.promotionDates || {},
-          preboarding: !!editMember.preboarding
+          preboarding: !!editMember.preboarding,
+          mdrt: !!editMember.mdrt
        });
        setEditMember(null);
      } catch(e) { console.error(e); }
@@ -2724,6 +2857,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
         });
       }
       setNewMember({ name: '', role: '業務代表', parentId: '', type: '正式人員', preboarding: false });
+      setShowAdd(false);
     } catch(e) { console.error(e); } finally { setLoading(false); }
   };
 
@@ -2797,65 +2931,125 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
     } catch (e) { console.error(e); } finally { setRecoverBusy(null); }
   };
 
-  const renderTree = (parentId, depth = 0) => {
-    const safeParentId = (parentId === null) ? 0 : parentId;
-    
-    let members = team.filter(m => {
-       if (safeParentId === 0) {
-           const isExplicitRoot = !m.parentId || m.parentId === 0 || m.parentId === '0';
-           const parentIsMissing = m.parentId && !team.some(t => t.id == m.parentId);
-           return isExplicitRoot || parentIsMissing;
-       }
-       return m.parentId == safeParentId;
-    });
+  // ── 組織圖：每張卡自己畫上方的連線，橫線只畫到第一個與最後一個的中心 ──
+  const LINE = 'bg-sky-300/40';
+  const kidsOf = (parentId) => {
+    const pid = parentId === null ? 0 : parentId;
+    const members = activeAll.filter(m => pid === 0 ? isRootM(m) : m.parentId == pid);
+    const cands = pid === 0 ? [] : (recruits || []).filter(r => !r.isPromoted && r.recruiterId == pid);
+    return { members, cands };
+  };
 
-    let candidates = recruits.filter(r => {
-       if (r.isPromoted) return false; 
-       if (safeParentId === 0) return false; 
-       return r.recruiterId == safeParentId;
-    });
-    
-    if (members.length === 0 && candidates.length === 0) return null;
-
-    return (
-      <div className="flex flex-col items-center flex-shrink-0">
-        {depth > 0 && (
-          <div className="flex flex-col items-center w-full">
-            <div className="h-6 w-px bg-white/25"></div>
-            {(members.length + candidates.length) > 1 && <div className="w-full h-px bg-white/25 mb-6 relative"></div>}
-            {(members.length + candidates.length) === 1 && <div className="h-6 w-px bg-white/25"></div>}
+  const renderCard = (m, depth, compact) => {
+    const dimmed = filtersOn && !matches(m);
+    const stt = orgStatus(m);
+    if (depth === 0) {
+      return (
+        <div onClick={() => setEditMember(m)} className={`relative cursor-pointer flex items-center gap-3 text-left rounded-2xl border border-amber-300/60 bg-gradient-to-b from-white/[0.1] to-white/[0.03] shadow-[0_0_30px_rgba(251,191,36,.22)] ${compact ? 'px-3 py-2.5 w-[220px]' : 'px-4 py-3.5 w-[300px]'} ${dimmed ? 'opacity-30' : ''}`}>
+          <Avatar name={m.name} size={compact ? 46 : 72} className="ring-2 ring-amber-300/60" />
+          <div className="min-w-0">
+            <p className={`flex items-center gap-1.5 font-bold leading-tight ${compact ? 'text-[15px]' : 'text-[21px]'}`}><span className="truncate">{m.name}</span><Crown size={compact ? 14 : 18} className="text-amber-300 shrink-0" /></p>
+            <p className={`text-white/65 mt-0.5 ${compact ? 'text-[11px]' : 'text-[13px]'}`}>{m.role}</p>
+            {(m.mdrt || m.preboarding) && <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">{m.mdrt && <MdrtBadge small={compact} />}{m.preboarding && <span className="text-[10px] font-bold text-amber-300 bg-amber-500/15 px-1.5 rounded-full">職前</span>}</div>}
           </div>
-        )}
-        <div className="flex gap-8 items-start justify-center pt-2 min-w-max">
-          {members.map((member) => (
-            <div key={member.id} className="flex flex-col items-center relative">
-               {(members.length + candidates.length) > 1 && <div className="absolute -top-8 w-px h-6 bg-white/25"></div>}
-               <div className="w-44 p-4 text-center rounded-3xl border border-white/10 border-t-2 border-t-indigo-400 bg-white/[0.06] backdrop-blur-xl hover:-translate-y-1 hover:bg-white/[0.1] transition relative group z-10 cursor-pointer" onClick={() => setEditMember(member)}>
-                 <Avatar name={member.name} size={48} className="mx-auto mb-3" />
-                 <h4 className="font-bold text-white">{member.name}</h4>
-                 <p className="text-xs text-indigo-200 bg-indigo-500/20 px-2 py-0.5 rounded-full inline-block mt-2 font-medium">{member.role}</p>
-                 {member.preboarding && <p className="text-[10px] font-bold text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full inline-block mt-1 ml-1">職前</p>}
-                 <button onClick={(e) => { e.stopPropagation(); openResign(member); }} title="標記離職（業績與增員併入承接主管）" className="absolute top-2 right-2 text-[10px] font-bold text-white/40 hover:text-amber-300 opacity-0 group-hover:opacity-100 transition">離職</button>
-               </div>
-               {renderTree(member.id, depth + 1)}
-            </div>
-          ))}
-          
-          {candidates.map((recruit) => (
-            <div key={recruit.id} className="flex flex-col items-center relative">
-               {(members.length + candidates.length) > 1 && <div className="absolute -top-8 w-px h-6 bg-white/25"></div>}
-               <div className="w-44 p-4 text-center bg-white/[0.03] border-2 border-dashed border-white/20 rounded-3xl relative group z-10 hover:border-white/40 transition-colors">
-                 <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center text-white/60 font-bold mx-auto mb-3 text-lg">{recruit.name[0]}</div>
-                 <h4 className="font-bold text-white/70">{recruit.name}</h4>
-                 <span className="text-[10px] bg-white/10 text-white/60 px-2 py-0.5 rounded-full inline-block mt-2">準增員 ({recruit.status})</span>
-                 <button onClick={() => setDeleteInfo({ id: recruit.id, isRecruit: true })} className="absolute top-2 right-2 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition"><Trash2 size={14} /></button>
-               </div>
-            </div>
-          ))}
         </div>
+      );
+    }
+    return (
+      <div onClick={() => setEditMember(m)} className={`group relative cursor-pointer text-center rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.09] to-white/[0.03] hover:from-white/[0.14] transition ${compact ? 'w-[40px] px-0 py-2' : 'w-[clamp(92px,7.5vw,136px)] px-1.5 py-3.5'} ${dimmed ? 'opacity-30' : ''}`}>
+        <Avatar name={m.name} size={compact ? 28 : 56} className="mx-auto ring-2 ring-white/15" />
+        <p className={`font-bold truncate ${compact ? 'text-[10.5px] mt-1' : 'text-[15px] mt-2'}`}>{m.name}</p>
+        <p className={`text-white/65 truncate ${compact ? 'text-[8px] leading-tight' : 'text-[12.5px] mt-0.5'}`}>{m.role}</p>
+        {!compact && <span className={`inline-flex items-center gap-1 mt-2 px-2.5 py-0.5 rounded-full border text-[11.5px] font-semibold ${stt.c}`}><i className="w-1.5 h-1.5 rounded-full bg-current" />{stt.t}</span>}
+        {compact && m.preboarding && <span className="block text-[8px] font-bold text-amber-300 leading-tight">職前</span>}
+        {!compact && <button onClick={(e) => { e.stopPropagation(); openResign(m); }} title="標記離職（業績與增員併入承接主管）" className="absolute top-1.5 right-2 text-[10px] font-bold text-white/35 hover:text-amber-300 opacity-0 group-hover:opacity-100 transition">離職</button>}
       </div>
     );
   };
+
+  const renderCand = (r, compact) => (
+    <div className={`group relative text-center rounded-2xl border border-dashed border-white/25 bg-white/[0.03] ${compact ? 'w-[40px] px-0 py-2' : 'w-[clamp(92px,7.5vw,136px)] px-1.5 py-3.5'}`}>
+      <div className={`mx-auto rounded-full bg-white/10 flex items-center justify-center text-white/60 font-bold ${compact ? 'w-[30px] h-[30px] text-sm' : 'w-[60px] h-[60px] text-xl'}`}>{(r.name || '?')[0]}</div>
+      <p className={`font-bold truncate text-white/75 ${compact ? 'text-[10.5px] mt-1' : 'text-[15px] mt-2'}`}>{r.name}</p>
+      <span className={`inline-block rounded-full bg-white/10 text-white/60 ${compact ? 'text-[8px] px-1 mt-0.5' : 'text-[11px] px-2.5 py-0.5 mt-1.5'}`}>準增員</span>
+      {!compact && <button onClick={() => setDeleteInfo({ id: r.id, isRecruit: true })} className="absolute top-1.5 right-2 text-white/30 hover:text-red-400 opacity-0 group-hover:opacity-100 transition"><Trash2 size={13} /></button>}
+    </div>
+  );
+
+  const renderChildren = (parentId, depth, compact) => {
+    const { members, cands } = kidsOf(parentId);
+    if (!members.length && !cands.length) return null;
+    const bare = depth === 0;
+    const stubH = compact ? 'h-3' : 'h-5';
+    const items = [
+      ...members.map(m => {
+        const sub = renderChildren(m.id, depth + 1, compact);
+        return { key: 'm' + m.id, node: renderCard(m, depth, compact), sub: sub && (
+          <>
+            <span className={`relative block w-px ${stubH} ${LINE}`}>{depth === 0 && <i className="absolute -bottom-[3px] -left-[3px] w-[7px] h-[7px] rounded-full bg-amber-400" />}</span>
+            {sub}
+          </>
+        ) };
+      }),
+      ...cands.map(r => ({ key: 'r' + r.id, node: renderCand(r, compact), sub: null })),
+    ];
+    return (
+      <div className="flex justify-center items-start w-max">
+        {items.map((it, i) => {
+          const first = i === 0, last = i === items.length - 1, only = items.length === 1;
+          return (
+            <div key={it.key} className={`relative flex flex-col items-center ${bare ? '' : compact ? 'pt-3 px-[1px]' : 'pt-5 px-1.5'}`}>
+              {!bare && <span className={`absolute top-0 left-1/2 w-px ${stubH} ${LINE}`} />}
+              {!bare && !only && <span className={`absolute top-0 h-px ${LINE} ${first ? 'left-1/2 right-0' : last ? 'left-0 right-1/2' : 'left-0 right-0'}`} />}
+              {it.node}
+              {it.sub}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+  const renderTree = (compact) => <CenterScroll dep={activeAll.length + (compact ? 'c' : 'd')} className="overflow-x-auto no-scrollbar pb-1"><div className="w-max mx-auto">{renderChildren(null, 0, compact) || <p className="text-white/40 text-sm py-10">還沒有成員</p>}</div></CenterScroll>;
+
+  const selCls = 'h-12 px-4 rounded-2xl bg-white/[0.06] border border-white/15 text-[15px] text-white outline-none focus:border-amber-300/60';
+  const filterSelects = (
+    <>
+      <select value={fRank} onChange={e => setFRank(e.target.value)} className={`${selCls} w-[150px]`}>
+        <option value="" className="text-gray-900">全部職級</option>
+        {RANKS.map(r => <option key={r} value={r} className="text-gray-900">{r}</option>)}
+      </select>
+      <select value={fStatus} onChange={e => setFStatus(e.target.value)} className={`${selCls} w-[150px]`}>
+        <option value="active" className="text-gray-900">在職</option>
+        <option value="formal" className="text-gray-900">正職</option>
+        <option value="pre" className="text-gray-900">職前</option>
+        <option value="resigned" className="text-gray-900">已離職</option>
+        <option value="all" className="text-gray-900">全部狀態</option>
+      </select>
+      <select value={fParent} onChange={e => setFParent(e.target.value)} className={`${selCls} w-[170px]`}>
+        <option value="" className="text-gray-900">全部直屬主管</option>
+        {managers.map(m => <option key={m.id} value={String(m.id)} className="text-gray-900">{m.name}</option>)}
+      </select>
+    </>
+  );
+
+  const listTable = (
+    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+      <div className="grid grid-cols-[minmax(0,1.6fr)_1fr_1fr_1fr_76px] gap-2 px-3 pb-2 text-[11px] font-bold text-white/40"><span>成員</span><span>職級</span><span>直屬主管</span><span>登錄日</span><span className="text-center">狀態</span></div>
+      <div className="divide-y divide-white/[0.06]">
+        {listRows.length === 0 && <p className="text-center text-white/40 text-sm py-10">沒有符合條件的成員</p>}
+        {listRows.map(m => { const s = orgStatus(m); return (
+          <button key={m.id} type="button" onClick={() => setEditMember(m)} className="w-full grid grid-cols-[minmax(0,1.6fr)_1fr_1fr_1fr_76px] gap-2 items-center px-3 py-2.5 text-left hover:bg-white/[0.05]">
+            <span className="flex items-center gap-2.5 min-w-0"><Avatar name={m.name} size={34} /><span className="text-[14px] font-bold truncate">{m.name}</span>{m.mdrt && <MdrtBadge small />}</span>
+            <span className="text-[13px] text-white/75 truncate">{m.role}</span>
+            <span className="text-[13px] text-white/60 truncate">{parentName(m)}</span>
+            <span className="text-[13px] text-white/60 tabular-nums">{m.promotionDates?.registered || '—'}</span>
+            <span className={`justify-self-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${s.c}`}>{s.t}</span>
+          </button>
+        ); })}
+      </div>
+    </div>
+  );
+
 
   return (
     <div className="animate-fade-in pb-12 md:pb-0 md:h-full md:min-h-[840px] flex flex-col gap-3 text-white">
@@ -2924,71 +3118,206 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
           </div>
         </ModalPortal>
       )}
-      <div className="shrink-0 flex items-start justify-between gap-4 pt-1 flex-wrap">
-        <div className="text-left"><h1 className="text-[26px] font-bold tracking-tight leading-none">組織架構</h1><p className="text-[12px] text-white/45 mt-1.5">團隊成員與準增員的上下線關係，點成員卡可編輯</p></div>
-        <button onClick={() => setShowRecover(true)} className="text-[12px] font-bold px-3 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center gap-1.5">找回已刪除成員{orphans.length > 0 && <span className="px-1.5 rounded-full bg-amber-400 text-slate-900 text-[10px]">{orphans.length}</span>}</button>
-      </div>
-      <div className="shrink-0 flex flex-wrap items-end gap-3 rounded-3xl border border-white/10 bg-white/[0.045] backdrop-blur-xl p-4">
-        <div className="w-32 text-left">
-           <label className="text-[11px] font-bold text-white/50 mb-1 block">類型</label>
-           <select className="w-full px-3 py-2 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.type} onChange={e => setNewMember({...newMember, type: e.target.value})}>
-             <option value="正式人員">正式人員</option>
-             <option value="準增員對象">準增員對象</option>
-           </select>
-        </div>
-        <div className="flex-1 text-left min-w-[150px]">
-           <label className="text-[11px] font-bold text-white/50 mb-1 block">姓名</label>
-           <input type="text" className="w-full px-3 py-2 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" placeholder="輸入姓名" value={newMember.name} onChange={e => setNewMember({...newMember, name: e.target.value})}/>
-        </div>
-        {newMember.type === '正式人員' && (
-          <div className="w-40 text-left">
-             <label className="text-[11px] font-bold text-white/50 mb-1 block">職級</label>
-             <select className="w-full px-3 py-2 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.role} onChange={e => setNewMember({...newMember, role: e.target.value})}>
-               {RANKS.map(r => <option key={r} value={r}>{r}</option>)}
-             </select>
+      {showAdd && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-[300] flex items-end md:items-center justify-center bg-black/60 md:p-4" onClick={() => setShowAdd(false)}>
+            <div className="w-full max-w-md rounded-t-3xl md:rounded-3xl border border-white/15 bg-slate-900 text-white p-5 pb-7 md:pb-5 space-y-3.5" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between"><h3 className="text-lg font-bold">新增成員</h3><button onClick={() => setShowAdd(false)} className="p-1.5 rounded-full bg-white/10"><X size={16} /></button></div>
+              <div>
+                <label className="text-[11px] font-bold text-white/50 mb-1 block">類型</label>
+                <select className="w-full px-3 py-2.5 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.type} onChange={e => setNewMember({ ...newMember, type: e.target.value })}>
+                  <option value="正式人員" className="text-gray-900">正式人員</option><option value="準增員對象" className="text-gray-900">準增員對象</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-white/50 mb-1 block">姓名</label>
+                <input type="text" className="w-full px-3 py-2.5 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" placeholder="輸入姓名" value={newMember.name} onChange={e => setNewMember({ ...newMember, name: e.target.value })} />
+              </div>
+              {newMember.type === '正式人員' && (
+                <div>
+                  <label className="text-[11px] font-bold text-white/50 mb-1 block">職級</label>
+                  <select className="w-full px-3 py-2.5 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.role} onChange={e => setNewMember({ ...newMember, role: e.target.value })}>
+                    {RANKS.map(r => <option key={r} value={r} className="text-gray-900">{r}</option>)}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="text-[11px] font-bold text-white/50 mb-1 block">{newMember.type === '正式人員' ? '直屬主管' : '推薦人'}</label>
+                <select className="w-full px-3 py-2.5 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.parentId || ''} onChange={e => setNewMember({ ...newMember, parentId: e.target.value })}>
+                  <option value="" className="text-gray-900">(請選擇)</option>
+                  {team.map(t => <option key={t.id} value={t.id} className="text-gray-900">{t.name}</option>)}
+                </select>
+              </div>
+              {newMember.type === '正式人員' && (
+                <label className="flex items-center gap-2 text-xs font-bold text-white/70 cursor-pointer"><input type="checkbox" checked={!!newMember.preboarding} onChange={e => setNewMember({ ...newMember, preboarding: e.target.checked })} />職前（不計入業績與活動量統計）</label>
+              )}
+              <button disabled={loading || !newMember.name} onClick={handleAdd} className="w-full h-12 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-900 font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                {loading ? <Loader2 className="animate-spin" size={16} /> : <><Plus size={16} />新增</>}
+              </button>
+            </div>
           </div>
-        )}
-        <div className="w-40 text-left">
-           <label className="text-[11px] font-bold text-white/50 mb-1 block">{newMember.type === '正式人員' ? '直屬主管' : '推薦人'}</label>
-           <select className="w-full px-3 py-2 bg-white/[0.08] border border-white/10 text-white rounded-xl outline-none" value={newMember.parentId || ''} onChange={e => setNewMember({...newMember, parentId: e.target.value})}>
-             <option value="">(請選擇)</option>
-             {team.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-           </select>
-        </div>
-        {newMember.type === '正式人員' && (
-          <label className="flex items-center gap-2 text-xs font-bold text-white/70 h-[40px] cursor-pointer"><input type="checkbox" checked={!!newMember.preboarding} onChange={e => setNewMember({...newMember, preboarding: e.target.checked})}/>職前（不計入業績與活動量統計）</label>
-        )}
-        <button disabled={loading} onClick={handleAdd} className="bg-gradient-to-r from-blue-500 to-indigo-500 text-white px-5 py-2 rounded-xl font-bold shadow-lg shadow-blue-500/25 transition h-[40px] flex items-center gap-2">
-          {loading ? <Loader2 className="animate-spin"/> : <><Plus size={16} /> 新增</>}
-        </button>
-      </div>
-      
-      <div className="md:flex-1 md:min-h-0 md:grid md:grid-cols-[250px_minmax(0,1fr)] gap-3 flex flex-col">
-        <div className="rounded-3xl border border-white/10 bg-white/[0.045] backdrop-blur-xl p-4 text-left md:overflow-y-auto no-scrollbar">
-          <p className="font-bold text-[15px] mb-3">團隊概況</p>
-          <div className="grid grid-cols-2 gap-2 mb-4">
-            <div className="rounded-2xl bg-white/[0.06] p-3"><p className="text-[11px] text-white/50">正式人員</p><p className="text-[24px] font-black leading-none mt-1">{team.length}</p></div>
-            <div className="rounded-2xl bg-white/[0.06] p-3"><p className="text-[11px] text-white/50">準增員</p><p className="text-[24px] font-black leading-none mt-1">{(recruits || []).filter(r => !r.isPromoted).length}</p></div>
+        </ModalPortal>
+      )}
+
+      {isMd ? (
+        <>
+          <SunHero src="/hero/org.webp" className="shrink-0">
+            <div className="flex items-center gap-8 px-8 py-6 min-h-[190px]">
+              <div className="shrink-0 text-left">
+                <h1 className="text-[42px] font-bold tracking-tight leading-none">組織架構</h1>
+                <p className="mt-3 text-[16px] text-white/80 leading-relaxed">團隊是我最驕傲的資產，<br />一起打造更大的夢想。</p>
+              </div>
+              <div className="grid grid-cols-3 divide-x divide-white/10 rounded-3xl border border-white/10 bg-black/25 backdrop-blur-md py-4 w-[540px] max-w-[48%]">
+                {[
+                  { l: '團隊總人數', v: st.total, Icon: Users, c: 'text-sky-300' },
+                  { l: '本月新增', v: st.newMembers, Icon: UserPlus, c: 'text-sky-300' },
+                  { l: '團隊業績', v: wanFmt(st.cur), Icon: BarChartIcon, c: 'text-amber-300', gold: true },
+                ].map(s => (
+                  <div key={s.l} className="px-4 text-left min-w-0">
+                    <p className="flex items-center gap-1.5 text-[13px] text-white/70"><s.Icon size={15} className={s.c} />{s.l}</p>
+                    <p className={`mt-1.5 text-[30px] font-bold tabular-nums leading-none truncate ${s.gold ? 'text-amber-200' : ''}`}>{s.v}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </SunHero>
+
+          <div className="shrink-0 flex items-center gap-3">
+            <label className="relative flex-1 min-w-0">
+              <Search size={17} className="absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋成員姓名、職位…" className="w-full h-12 pl-11 pr-4 rounded-2xl bg-white/[0.06] border border-white/15 text-[15px] text-white placeholder-white/40 outline-none focus:border-amber-300/60" />
+            </label>
+            {filterSelects}
+            <button onClick={() => setShowAdd(true)} className="h-12 px-6 rounded-2xl border border-amber-300/70 bg-amber-400/10 text-amber-200 font-bold text-[15px] flex items-center gap-2 hover:bg-amber-400/20 shrink-0"><Plus size={17} />新增成員</button>
           </div>
-          <p className="text-[11px] text-white/45 mb-2">職級分佈</p>
-          <div className="space-y-1.5 mb-4">
-            {RANKS.map(r => ({ r, n: team.filter(m => m.role === r).length })).filter(x => x.n > 0).map(x => (
-              <div key={x.r} className="flex items-center gap-2 text-[12px]"><span className="flex-1 truncate text-white/80">{x.r}</span><div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-indigo-400" style={{ width: `${x.n / Math.max(1, team.length) * 100}%` }} /></div><b className="w-5 text-right tabular-nums">{x.n}</b></div>
+
+          <div className="flex-1 min-h-[440px] grid grid-cols-[310px_minmax(0,1fr)] gap-4">
+            <div className={`${GLASS} p-5 flex flex-col text-left`}>
+              <p className="flex items-center gap-2 text-[17px] font-bold"><Crown size={18} className="text-amber-300" />團隊領導</p>
+              <div className="h-px bg-white/10 my-4" />
+              {leader ? (
+                <>
+                  <div className="flex items-center gap-4 cursor-pointer" onClick={() => setEditMember(leader)}>
+                    <Avatar name={leader.name} size={92} className="ring-2 ring-amber-300/60" />
+                    <div className="min-w-0">
+                      <p className="text-[22px] font-bold leading-tight truncate">{leader.name}</p>
+                      <p className="text-white/65 text-[14px] mt-0.5">{leader.role}</p>
+                      {leader.mdrt && <div className="mt-2"><MdrtBadge /></div>}
+                    </div>
+                  </div>
+                  <div className="h-px bg-white/10 my-4" />
+                  <div className="space-y-3.5">
+                    {[[Users, '團隊人數', st.total], [BarChartIcon, '本月業績', wanFmt(st.cur)], [Target, '達成率', st.rate + '%']].map(([Ic, l, v]) => (
+                      <div key={l} className="flex items-center gap-3 text-[15px]"><Ic size={18} className="text-sky-300 shrink-0" /><span className="flex-1 text-white/80">{l}</span><b className="tabular-nums text-[17px]">{v}</b></div>
+                    ))}
+                  </div>
+                </>
+              ) : <p className="text-white/40 text-sm">還沒有成員</p>}
+              <div className="mt-auto pt-6"><div className="border-l-2 border-amber-400 pl-3 text-[15px] text-white/85 leading-relaxed">「真正的領導，<br />不是一個人走得多快，<br />而是帶著團隊走得多遠。」</div></div>
+            </div>
+            <div className={`${GLASS} p-4 min-w-0 flex flex-col`}>
+              <div className="flex justify-end mb-3">
+                <div className="inline-flex rounded-full border border-white/15 bg-white/[0.06] p-1">
+                  {[['chart', '組織架構', Network], ['list', '名單模式', ListIcon]].map(([k, l, Ic]) => (
+                    <button key={k} onClick={() => setView(k)} className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-bold transition ${view === k ? 'border border-amber-300/70 bg-amber-400/10 text-amber-200' : 'text-white/65 hover:text-white'}`}><Ic size={15} />{l}</button>
+                  ))}
+                </div>
+              </div>
+              {view === 'chart' ? <div className="flex-1 min-h-0 overflow-auto no-scrollbar pt-1">{renderTree(false)}</div> : listTable}
+            </div>
+          </div>
+
+          <div className={`${GLASS} shrink-0 flex items-center px-4 py-4`}>
+            {[
+              { l: '團隊總人數', v: st.total, Icon: Users },
+              { l: '本月新增', v: st.newMembers, Icon: UserPlus },
+              { l: '團隊業績', v: wanFmt(st.cur), Icon: Trophy },
+              { l: '達成率', v: st.rate + '%', Icon: Target },
+            ].map((s, i) => (
+              <div key={s.l} className={`flex-1 flex items-center gap-4 px-5 ${i > 0 ? 'border-l border-white/10' : ''}`}>
+                <s.Icon size={30} className="text-amber-300 shrink-0" />
+                <div className="text-left min-w-0"><p className="text-[13px] text-white/65">{s.l}</p><p className="text-[26px] font-bold tabular-nums leading-tight truncate">{s.v}</p></div>
+              </div>
+            ))}
+            <button onClick={onDetail} className="ml-3 h-12 px-6 rounded-2xl border border-amber-300/70 bg-amber-400/5 text-amber-200 font-bold flex items-center gap-1.5 shrink-0 hover:bg-amber-400/15">查看詳細數據<ChevronRight size={16} /></button>
+          </div>
+          <div className="shrink-0 text-right"><button onClick={() => setShowRecover(true)} className="text-[12px] font-bold text-white/45 hover:text-white/80">找回已刪除成員{orphans.length > 0 && <span className="ml-1.5 px-1.5 rounded-full bg-amber-400 text-slate-900 text-[10px]">{orphans.length}</span>}</button></div>
+        </>
+      ) : (
+        <>
+          <SunHero src="/hero/org-team.webp" className="shrink-0">
+            <div className="relative px-4 py-4 min-h-[140px] text-left">
+              <p className="text-[10px] tracking-[0.22em] text-white/55 font-semibold">TEAM ORGANIZATION</p>
+              <h1 className="text-[32px] font-bold leading-tight mt-0.5">組織架構</h1>
+              <p className="text-[11.5px] text-white/85 mt-2 whitespace-nowrap leading-snug">從個人作戰 → 團隊協作 → 共創更大舞台</p>
+              <p className="absolute right-4 top-3 text-white/90 text-[16px] leading-snug text-right" style={SCRIPT_FONT}>一個人走得快<br />一群人走得遠</p>
+            </div>
+          </SunHero>
+
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { l: '團隊人數', v: st.total, d: st.newMembers, Icon: Users },
+              { l: '正職人員', v: st.formal, d: null, Icon: Users },
+              { l: '準增員', v: st.pendRec, d: st.newRec, Icon: UserPlus },
+            ].map(s => (
+              <div key={s.l} className={`${GLASS} px-3 py-3 text-left`}>
+                <p className="flex items-center gap-1.5 text-[11.5px] text-white/70"><span className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center shrink-0"><s.Icon size={12} /></span>{s.l}</p>
+                <p className="mt-2 flex items-baseline justify-between"><span><b className="text-[26px] font-bold tabular-nums leading-none">{s.v}</b><span className="text-[12px] text-white/60 ml-1">人</span></span><span className="text-[11px]"><Delta v={s.d || null} /></span></p>
+              </div>
             ))}
           </div>
-          <p className="text-[11px] text-white/45 mb-2">成員</p>
-          <div className="space-y-1">
-            {allTeam.filter(m => m.status !== 'resigned').map(m => (
-              <button key={m.id} type="button" onClick={() => setEditMember(m)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-white/[0.07] text-left"><Avatar name={m.name} size={26} /><span className="flex-1 text-[13px] font-semibold truncate">{m.name}</span><span className="text-[10px] text-white/40 truncate max-w-[80px]">{m.preboarding ? '職前' : m.role}</span></button>
-            ))}
+
+          <div className={`${GLASS} p-3.5`}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="flex items-center gap-2 text-[15px] font-bold"><Network size={17} className="text-amber-300" />組織架構圖</p>
+              <button onClick={() => listRef.current && listRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="flex items-center gap-0.5 text-[11.5px] font-bold px-3 h-8 rounded-full border border-white/20 text-white/85">查看完整名單<ChevronRight size={13} /></button>
+            </div>
+            {renderTree(true)}
           </div>
-        </div>
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] backdrop-blur-xl overflow-auto no-scrollbar p-4 min-h-[320px]">
-          <div className="inline-block min-w-full text-center">
-            {renderTree(null)}
+
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
+            <div ref={listRef} className={`${GLASS} p-3.5 text-left min-w-0`}>
+              <p className="flex items-center gap-2 text-[15px] font-bold mb-3"><Users size={17} className="text-sky-300" />團隊成員列表</p>
+              <div className="flex gap-2 mb-2">
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋成員姓名…" className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white/[0.06] border border-white/15 text-[13px] text-white placeholder-white/40 outline-none" />
+                <select value={fRank} onChange={e => setFRank(e.target.value)} className="h-10 px-2 rounded-xl bg-white/[0.06] border border-white/15 text-[12px] text-white outline-none max-w-[110px]">
+                  <option value="" className="text-gray-900">全部職級</option>
+                  {RANKS.map(r => <option key={r} value={r} className="text-gray-900">{r}</option>)}
+                </select>
+              </div>
+              <div className="divide-y divide-white/[0.07]">
+                {listRows.length === 0 && <p className="text-center text-white/40 text-sm py-8">沒有符合條件的成員</p>}
+                {listRows.map(m => (
+                  <button key={m.id} type="button" onClick={() => setEditMember(m)} className="w-full flex items-center gap-3 py-2.5 text-left">
+                    <Avatar name={m.name} size={40} className="ring-1 ring-white/15" />
+                    <span className="flex-1 min-w-0"><span className="flex items-center gap-1.5"><b className="text-[14.5px] truncate">{m.name}</b>{m.preboarding && <span className="text-[9.5px] font-bold text-amber-300 bg-amber-500/15 px-1.5 rounded-full">職前</span>}{m.status === 'resigned' && <span className="text-[9.5px] font-bold text-white/50 bg-white/10 px-1.5 rounded-full">離職</span>}</span><span className="block text-[12px] text-white/55">{m.role}</span></span>
+                    {leader && m.id === leader.id ? <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full border border-amber-300/60 text-amber-200 bg-amber-400/10 shrink-0">團隊領導</span> : <ChevronRight size={16} className="text-white/35 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3 min-w-0">
+              <div className={`${GLASS} p-3.5 text-left`}>
+                <p className="flex items-center gap-2 text-[15px] font-bold mb-3"><BarChartIcon size={17} className="text-sky-300" />團隊數據</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2.5"><p className="text-[11px] text-white/60">本月業績</p><p className="text-[21px] font-bold tabular-nums leading-tight mt-0.5">{wanFmt(st.cur).replace(' 萬', '')}<span className="text-[12px] font-normal text-white/60 ml-0.5">萬</span></p><p className="text-[11px] mt-0.5"><Delta v={st.curDelta} suffix="%" /></p></div>
+                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2.5"><p className="text-[11px] text-white/60">人均產能</p><p className="text-[21px] font-bold tabular-nums leading-tight mt-0.5">{wanFmt(st.perCap).replace(' 萬', '')}<span className="text-[12px] font-normal text-white/60 ml-0.5">萬</span></p><p className="text-[11px] mt-0.5"><Delta v={st.perCapDelta} suffix="%" /></p></div>
+                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2.5"><p className="text-[11px] text-white/60">增員目標</p><p className="text-[21px] font-bold tabular-nums leading-tight mt-0.5">{st.recruitTarget}<span className="text-[12px] font-normal text-white/60 ml-0.5">人</span></p><p className="text-[11px] mt-0.5 text-teal-300">已完成 {st.newMembers} 人</p></div>
+                  <div className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2.5"><p className="text-[11px] text-white/60">團隊目標</p><p className="text-[21px] font-bold tabular-nums leading-tight mt-0.5">{wanFmt(st.target).replace(' 萬', '')}<span className="text-[12px] font-normal text-white/60 ml-0.5">萬</span></p><p className="text-[11px] mt-0.5 text-emerald-300">進度 {st.rate}%</p><div className="h-1 rounded-full bg-white/10 mt-1 overflow-hidden"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${Math.min(100, st.rate)}%` }} /></div></div>
+                </div>
+              </div>
+              <div className={`${GLASS} p-4 text-left`}>
+                <span className="text-amber-300 text-[34px] leading-none font-serif">“</span>
+                <p className="text-[13.5px] text-white/90 leading-relaxed -mt-1">打造一支有溫度、有專業、有戰鬥力的團隊，讓每個人都能在這裡發光。</p>
+                <p className="text-right text-[12px] text-white/60 mt-2">—— {leader ? leader.name : ''}</p>
+              </div>
+              <button onClick={() => setShowAdd(true)} className="w-full h-12 rounded-2xl border border-amber-300/70 bg-amber-400/10 text-amber-200 font-bold flex items-center justify-center gap-2"><UserPlus size={18} />新增成員<ChevronRight size={16} className="ml-auto mr-1" /></button>
+            </div>
           </div>
-        </div>
-      </div>
+          <div className="text-center"><button onClick={() => setShowRecover(true)} className="text-[12px] font-bold text-white/45">找回已刪除成員{orphans.length > 0 && <span className="ml-1.5 px-1.5 rounded-full bg-amber-400 text-slate-900 text-[10px]">{orphans.length}</span>}</button></div>
+        </>
+      )}
 
       {editMember && (
          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
@@ -3001,6 +3330,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
                   <div className="space-y-3 pb-4 border-b border-gray-100">
                     <h4 className="text-sm font-bold text-gray-800">基本資料</h4>
                     <label className="flex items-center gap-2 text-sm font-bold text-gray-700 cursor-pointer"><input type="checkbox" checked={!!editMember.preboarding} onChange={e => setEditMember({...editMember, preboarding: e.target.checked})}/>職前（不計入業績與活動量統計；入職時取消勾選）</label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-gray-700 cursor-pointer"><input type="checkbox" checked={!!editMember.mdrt} onChange={e => setEditMember({...editMember, mdrt: e.target.checked})}/>MDRT 會員（組織架構顯示 MDRT 徽章）</label>
                     <div>
                       <label className="text-xs font-bold text-gray-500 block mb-1">姓名</label>
                       <input type="text" className="w-full p-2 border border-gray-200 rounded-lg" value={editMember.name} onChange={e => setEditMember({...editMember, name: e.target.value})}/>
@@ -3164,7 +3494,7 @@ const RECRUIT_DATE_FIELDS = [
   { label: '臨時帳號', key: 'tempAccountDate' }, { label: '內考日期', key: 'internalExamDate' },
   { label: '外考日期', key: 'externalExamDate' }, { label: '預計登錄', key: 'registeredDate' }, { label: '優培開始', key: 'trainingDate' },
 ];
-const MobileRecruitView = ({ recruits, team, status, updateRecruit, toggleDoc, onDelete, onPromote, loadingId, canEdit }) => {
+const MobileRecruitView = ({ recruits, team, status, updateRecruit, toggleDoc, onDelete, onPromote, onPreboard, loadingId, canEdit }) => {
   const today = getTodayDate();
   const [tab, setTab] = useState('overview');
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -3178,8 +3508,9 @@ const MobileRecruitView = ({ recruits, team, status, updateRecruit, toggleDoc, o
   const isReg = (r) => idxOf(r.st) >= 4 || r.isPromoted;
   const monthReg = list.filter(r => isReg(r) && (r.dates?.registeredDate || '').startsWith(month)).length;
   const monthQual = list.filter(r => r.st === '優培' && (r.dates?.trainingDate || '').startsWith(month)).length;
-  const yearReg = list.filter(isReg).length;
-  const yearQual = list.filter(r => r.st === '優培').length;
+  const inYear = (d) => !d || d.startsWith(today.slice(0, 4));
+  const yearReg = list.filter(r => isReg(r) && inYear(r.dates?.registeredDate)).length;
+  const yearQual = list.filter(r => r.st === '優培' && inYear(r.dates?.trainingDate)).length;
   const examing = list.filter(r => !r.isPromoted && ['臨時帳號', '內考', '外考'].includes(r.st)).length;
   const pct = (a, b) => b ? Math.min(100, Math.round(a / b * 100)) : 0;
 
@@ -3495,7 +3826,10 @@ const MobileRecruitView = ({ recruits, team, status, updateRecruit, toggleDoc, o
             {canEdit && (
               <div className="grid grid-cols-2 gap-2 mt-5">
                 <button type="button" onClick={() => { onDelete(detail.id); setDetailId(null); }} className="py-3 rounded-xl border border-rose-400/40 text-rose-300 font-bold text-sm">刪除</button>
-                {!detail.isPromoted ? <button type="button" disabled={loadingId === detail.id} onClick={() => { onPromote(detail); setDetailId(null); }} className="py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm disabled:opacity-50">手動建立帳號</button> : <span />}
+                {!detail.isPromoted ? <button type="button" disabled={loadingId === detail.id} onClick={() => { onPromote(detail); setDetailId(null); }} className="py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm disabled:opacity-50">正式轉正</button> : <span />}
+                {!detail.isPromoted && (detail.acctId
+                  ? <p className="col-span-2 text-center text-[12px] font-bold text-amber-300 py-1">{detail.acctPre ? '職前帳號已開通，可登入看新人專區' : '已有帳號'}</p>
+                  : <button type="button" disabled={loadingId === detail.id} onClick={() => { onPreboard && onPreboard(detail); setDetailId(null); }} className="col-span-2 py-3 rounded-xl bg-amber-500 text-white font-bold text-sm disabled:opacity-50">職前開通帳號（先登入、不算轉正）</button>)}
               </div>
             )}
           </div>
@@ -3505,9 +3839,9 @@ const MobileRecruitView = ({ recruits, team, status, updateRecruit, toggleDoc, o
   );
 };// ================= 電腦版：吳政翰專屬總覽（一頁看完，不用上下捲動）=================
 const getRecruitStatus = (r) => {
-  if (r.isPromoted) return '登錄';
   const d = r.dates || {}, t = getTodayDate();
   if (d.trainingDate && d.trainingDate <= t) return '優培';
+  if (r.isPromoted) return '登錄';
   if (d.registeredDate && d.registeredDate <= t) return '登錄';
   if (d.externalExamDate && d.externalExamDate <= t) return '外考';
   if (d.internalExamDate && d.internalExamDate <= t) return '內考';
@@ -6204,12 +6538,11 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const determineStatus = (recruit) => {
-    if (recruit.isPromoted) return '登錄';
-
     const dates = recruit.dates || {};
     const today = getTodayDate();
 
     if (dates.trainingDate && dates.trainingDate <= today) return '優培';
+    if (recruit.isPromoted) return '登錄';
     if (dates.registeredDate && dates.registeredDate <= today) return '登錄';
     if (dates.externalExamDate && dates.externalExamDate <= today) return '外考';
     if (dates.internalExamDate && dates.internalExamDate <= today) return '內考';
@@ -6232,12 +6565,14 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
       return status === '優培' && r.dates?.trainingDate && r.dates.trainingDate.startsWith(currentYearMonth);
     }).length;
 
+    const thisYear = currentYearMonth.slice(0, 4);
+    const inYear = (d) => !d || d.startsWith(thisYear);
     const totalYearReg = recruits.filter(r => {
       const status = determineStatus(r);
-      return status === '登錄' || status === '優培' || r.isPromoted;
+      return (status === '登錄' || status === '優培' || r.isPromoted) && inYear(r.dates?.registeredDate);
     }).length;
 
-    const totalYearQual = recruits.filter(r => determineStatus(r) === '優培').length;
+    const totalYearQual = recruits.filter(r => determineStatus(r) === '優培' && inYear(r.dates?.trainingDate)).length;
 
     const agentStats = {};
     team.forEach(m => {
@@ -6249,11 +6584,10 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
       const status = determineStatus(r);
       const isReg = status === '登錄' || status === '優培' || r.isPromoted;
 
-      if (isReg) agentStats[r.recruiterId].yearReg++;
-      if (status === '優培') agentStats[r.recruiterId].yearQual++;
-
       const regDate = r.dates?.registeredDate || '';
       const qualDate = r.dates?.trainingDate || '';
+      if (isReg && inYear(regDate)) agentStats[r.recruiterId].yearReg++;
+      if (status === '優培' && inYear(qualDate)) agentStats[r.recruiterId].yearQual++;
 
       if (isReg && regDate.startsWith(currentYearMonth)) {
         agentStats[r.recruiterId].monthReg++;
@@ -6321,23 +6655,30 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
   };
 
   const [confirmPromoteTarget, setConfirmPromoteTarget] = useState(null);
-  const handleManualCreateAccount = async (recruit) => {
+  const [confirmPreTarget, setConfirmPreTarget] = useState(null);
+  // pre=true：職前開通帳號（能登入、看新人專區，但不算轉正）；pre=false：正式轉正
+  const handleManualCreateAccount = async (recruit, pre = false) => {
     setLoadingId(recruit.id);
     try {
       const batch = writeBatch(db);
-      const newUserRef = doc(collection(db, 'user'));
-      batch.set(newUserRef, {
-        name: recruit.name,
-        position: '業務代表',
-        parentId: recruit.recruiterId || '',
-        role: 'member',
-        account_id: recruit.name,
-        password: '1234',
-        created_at: new Date().toISOString()
-      });
-      batch.update(doc(db, 'temp_user', recruit.id), { isPromoted: true });
+      if (recruit.acctId) {
+        if (!pre) { if (recruit.acctPre) batch.update(doc(db, 'user', recruit.acctId), { preboarding: false }); batch.update(doc(db, 'temp_user', recruit.id), { isPromoted: true }); }
+      } else {
+        const newUserRef = doc(collection(db, 'user'));
+        batch.set(newUserRef, {
+          name: recruit.name,
+          position: '業務代表',
+          parentId: recruit.recruiterId || '',
+          role: 'member',
+          account_id: recruit.name,
+          password: '1234',
+          ...(pre ? { preboarding: true } : {}),
+          created_at: new Date().toISOString()
+        });
+        if (!pre) batch.update(doc(db, 'temp_user', recruit.id), { isPromoted: true });
+      }
       await batch.commit();
-      setConfirmPromoteTarget(null);
+      setConfirmPromoteTarget(null); setConfirmPreTarget(null);
     } catch (e) { console.error(e); } finally { setLoadingId(null); }
   };
 
@@ -6355,7 +6696,7 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
 
   return (
     <>
-    <MobileRecruitView recruits={recruits} team={team} status={determineStatus} updateRecruit={updateRecruit} toggleDoc={toggleDoc} onDelete={(id) => setDeleteTarget(id)} onPromote={(r) => setConfirmPromoteTarget(r)} loadingId={loadingId} canEdit={!!user} />
+    <MobileRecruitView recruits={recruits} team={team} status={determineStatus} updateRecruit={updateRecruit} toggleDoc={toggleDoc} onDelete={(id) => setDeleteTarget(id)} onPromote={(r) => setConfirmPromoteTarget(r)} onPreboard={(r) => setConfirmPreTarget(r)} loadingId={loadingId} canEdit={!!user} />
     <div className="hidden space-y-12 animate-fade-in max-w-7xl mx-auto pb-12">
       <ConfirmModal
         isOpen={!!deleteTarget}
@@ -6423,8 +6764,13 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
                     </div>
                     {!recruit.isPromoted && (
                       <div className="mt-5 pt-4 border-t border-gray-50 flex justify-end">
+                        {recruit.acctId ? <span className="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg mr-2">{recruit.acctPre ? '職前帳號已開通' : '已有帳號'}</span> : (
+                          <button onClick={() => setConfirmPreTarget(recruit)} disabled={loadingId === recruit.id} className="mr-2 flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-2 rounded-lg transition disabled:opacity-50">
+                            {loadingId === recruit.id ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} 職前開通帳號
+                          </button>
+                        )}
                         <button onClick={() => setConfirmPromoteTarget(recruit)} disabled={loadingId === recruit.id} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition disabled:opacity-50">
-                          {loadingId === recruit.id ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} 手動建立帳號
+                          {loadingId === recruit.id ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />} 正式轉正
                         </button>
                       </div>
                     )}
@@ -6441,12 +6787,14 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
         onClose={() => setConfirmPromoteTarget(null)}
         onConfirm={() => handleManualCreateAccount(confirmPromoteTarget)}
         title="手動建立帳號"
-        message={confirmPromoteTarget ? `確定要提前幫「${confirmPromoteTarget.name}」建立正式使用者帳號嗎？建立後她就能直接登入系統，之後就算走到預計登錄日期，系統也不會再重複建立第二個帳號。` : ''}
+        message={confirmPromoteTarget ? `確定要讓「${confirmPromoteTarget.name}」正式轉正嗎？轉正後會計入登錄人數與團隊統計。${confirmPromoteTarget.acctId ? '她已經有帳號，不會重複建立。' : '會同時建立正式使用者帳號。'}` : ''}
       />
+      <ConfirmModal isOpen={!!confirmPreTarget} onClose={() => setConfirmPreTarget(null)} onConfirm={() => handleManualCreateAccount(confirmPreTarget, true)} title="職前開通帳號" message={confirmPreTarget ? `幫「${confirmPreTarget.name}」開通帳號，讓她能登入看新人專區做職前訓練（預設密碼 1234）。她仍在增員名單中，不會算成已轉正或登錄，到預計登錄日才會正式轉正。` : ''} />
     </div>
     <div>
       <ConfirmModal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDeleteConfirm} title="刪除準增員" message="確定要刪除此準增員資料嗎？此動作無法復原。" />
-      <ConfirmModal isOpen={!!confirmPromoteTarget} onClose={() => setConfirmPromoteTarget(null)} onConfirm={() => handleManualCreateAccount(confirmPromoteTarget)} title="手動建立帳號" message={confirmPromoteTarget ? `確定要提前幫「${confirmPromoteTarget.name}」建立正式使用者帳號嗎？` : ''} />
+      <ConfirmModal isOpen={!!confirmPromoteTarget} onClose={() => setConfirmPromoteTarget(null)} onConfirm={() => handleManualCreateAccount(confirmPromoteTarget)} title="正式轉正" message={confirmPromoteTarget ? `確定要讓「${confirmPromoteTarget.name}」正式轉正嗎？轉正後會計入登錄人數與團隊統計。` : ''} />
+      <ConfirmModal isOpen={!!confirmPreTarget} onClose={() => setConfirmPreTarget(null)} onConfirm={() => handleManualCreateAccount(confirmPreTarget, true)} title="職前開通帳號" message={confirmPreTarget ? `幫「${confirmPreTarget.name}」開通帳號，讓她能登入做職前訓練。仍在增員名單，不算轉正。` : ''} />
     </div>
     </>
   );
@@ -6471,9 +6819,13 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
   const months = useMemo(() => {
     const set = new Set(records.map(r => (r.date || '').slice(0, 7)).filter(Boolean));
     set.add(thisMonth);
-    return Array.from(set).sort().reverse();
+    const ms = Array.from(set).sort().reverse();
+    const ys = Array.from(new Set(ms.map(m => m.slice(0, 4)))).sort().reverse();
+    return [...ys, ...ms]; // 年份（4 碼）代表全年度
   }, [records, thisMonth]);
-  const prevMonth = (() => { const [y, m] = month.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+  const per = month.length === 4 ? '全年' : '本月';
+  const monthLabel = (m) => m.length === 4 ? `${m} 年全年度` : `${m.replace('-', '年')}月`;
+  const prevMonth = month.length === 4 ? String(Number(month) - 1) : (() => { const [y, m] = month.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
 
   const ageOf = (r) => Math.max(0, Math.floor((new Date(today) - new Date(r.date)) / 86400000));
   const stateOf = (r) => (r.status || '已發單') === '已發單' ? 'issued' : (ageOf(r) >= 15 ? 'overdue' : 'pending');
@@ -6492,8 +6844,8 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
   const reporters = new Set(inMonth.map(r => r.agentId)).size;
 
   const tiles = [
-    { l: '本月回報件數', v: inMonth.length, u: '件', d: delta(inMonth.length, prevRecs.length), icon: FileText, c: 'bg-blue-500/25 text-blue-300' },
-    { l: '本月保費', v: money(sumP(inMonth)), d: delta(sumP(inMonth), sumP(prevRecs)), icon: TrendingUp, c: 'bg-emerald-500/25 text-emerald-300' },
+    { l: per + '回報件數', v: inMonth.length, u: '件', d: delta(inMonth.length, prevRecs.length), icon: FileText, c: 'bg-blue-500/25 text-blue-300' },
+    { l: per + '保費', v: money(sumP(inMonth)), d: delta(sumP(inMonth), sumP(prevRecs)), icon: TrendingUp, c: 'bg-emerald-500/25 text-emerald-300' },
     { l: '已發單件數', v: issuedN(inMonth), u: '件', d: delta(issuedN(inMonth), issuedN(prevRecs)), icon: CheckCircle2, c: 'bg-amber-500/25 text-amber-300' },
     { l: '團隊人數', v: team.length, u: '人', sub: `${reporters} 人有回報`, bar: team.length ? Math.round(reporters / team.length * 100) : 0, icon: Users, c: 'bg-violet-500/25 text-violet-300' },
   ];
@@ -6527,15 +6879,57 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
     return rows.sort((a, b) => b.n - a.n);
   }, [records, team, yearSel]);
   const yearTotal = useMemo(() => ({ mo: Array.from({ length: 12 }, (_, i) => yearRows.reduce((a, r) => a + r.mo[i], 0)), n: yearRows.reduce((a, r) => a + r.n, 0), issued: yearRows.reduce((a, r) => a + r.issued, 0), p: yearRows.reduce((a, r) => a + r.p, 0) }), [yearRows]);
+  const [yearOpen, setYearOpen] = useState(null);
+  const [yearMode, setYearMode] = useState('person');
+  const [yearAgent, setYearAgent] = useState('');
+  const yearRecs = useMemo(() => records.filter(r => (r.date || '').startsWith(yearSel)).sort((a, b) => (b.date || '').localeCompare(a.date || '')), [records, yearSel]);
+  const nameById = useMemo(() => Object.fromEntries(team.map(m => [String(m.id), m.name])), [team]);
+  const detailTable = (list, showName) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-[12px] min-w-[620px] tabular-nums">
+        <thead className="text-[10.5px] text-white/40"><tr className="text-left">
+          <th className="font-normal py-1 pr-2">日期</th>{showName && <th className="font-normal py-1 pr-2">同仁</th>}<th className="font-normal py-1 pr-2">被保險人</th><th className="font-normal py-1 pr-2">商品</th><th className="font-normal py-1 pr-2 text-right">保費</th><th className="font-normal py-1 pr-2 text-right">加權</th><th className="font-normal py-1">狀態</th>
+        </tr></thead>
+        <tbody>
+          {list.map(x => { const st = STATE[stateOf(x)]; return (
+            <tr key={x.id} className="border-t border-white/[0.06]">
+              <td className="py-1 pr-2 whitespace-nowrap text-white/70">{(x.date || '').slice(5).replace('-', '/')}</td>
+              {showName && <td className="py-1 pr-2 whitespace-nowrap font-semibold">{nameById[String(x.agentId)] || x.agentName || '—'}</td>}
+              <td className="py-1 pr-2 whitespace-nowrap">{x.insuredName || '—'}</td>
+              <td className="py-1 pr-2 text-white/70">{x.product || '—'}{x.isESG ? ' · ESG' : ''}</td>
+              <td className="py-1 pr-2 text-right">{money(x.premium || 0)}</td>
+              <td className="py-1 pr-2 text-right text-white/60">{x.weighted ? money(x.weighted) : '–'}</td>
+              <td className="py-1"><span className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-bold ${st.chip}`}>{st.label}</span></td>
+            </tr>
+          ); })}
+        </tbody>
+      </table>
+    </div>
+  );
   const yearCard = tab === 'year' ? (
     <div className={`${glass} p-3.5 md:p-4 mb-3 md:mb-0 md:flex-1 md:min-h-0 md:overflow-auto`}>
       <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
-        <p className="text-[15px] font-bold">全年度報件列表<span className="text-white/35 font-normal text-[12px] ml-2">每人每月報件數（受理中＋已發單）</span></p>
+        <p className="text-[15px] font-bold">全年度報件列表<span className="text-white/35 font-normal text-[12px] ml-2">點同仁看全年每一件</span></p>
         <select value={yearSel} onChange={e => setYearSel(e.target.value)} className="appearance-none rounded-full border border-white/10 bg-white/[0.08] px-3 py-1.5 text-[12px] font-bold text-white outline-none">
           {yearOptions.map(y => <option key={y} value={y} className="text-gray-900">{y} 年</option>)}
         </select>
       </div>
-      <div className="overflow-x-auto">
+      <div className="flex rounded-full border border-white/10 bg-white/[0.06] p-1 mb-3 w-fit">
+        {[['person', '依同仁（展開明細）'], ['all', '全部明細']].map(([k, l]) => <button key={k} onClick={() => setYearMode(k)} className={`px-3.5 py-1 text-[12px] font-bold rounded-full transition ${yearMode === k ? 'bg-blue-500' : 'text-white/60'}`}>{l}</button>)}
+      </div>
+      {yearMode === 'all' && (
+        <div className="mb-3">
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
+            <select value={yearAgent} onChange={e => setYearAgent(e.target.value)} className="appearance-none rounded-full border border-white/10 bg-white/[0.08] px-3 py-1.5 text-[12px] font-bold text-white outline-none">
+              <option value="" className="text-gray-900">全部同仁</option>
+              {team.map(m => <option key={m.id} value={m.id} className="text-gray-900">{m.name}</option>)}
+            </select>
+            <span className="text-[12px] text-white/50">{(yearAgent ? yearRecs.filter(x => String(x.agentId) === String(yearAgent)) : yearRecs).length} 件・保費 {money(sumP(yearAgent ? yearRecs.filter(x => String(x.agentId) === String(yearAgent)) : yearRecs))}</span>
+          </div>
+          {detailTable(yearAgent ? yearRecs.filter(x => String(x.agentId) === String(yearAgent)) : yearRecs, true)}
+        </div>
+      )}
+      <div className={`overflow-x-auto ${yearMode === 'all' ? 'hidden' : ''}`}>
         <table className="w-full text-[12.5px] min-w-[900px] tabular-nums">
           <thead className="text-[11px] text-white/45"><tr className="text-right">
             <th className="text-left font-normal pb-1.5 sticky left-0 bg-[#0c1020] pr-3 z-10">同仁</th>
@@ -6543,13 +6937,23 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
             <th className="font-bold pb-1.5 pl-3 text-white/70">全年報件</th><th className="font-normal pb-1.5 pl-3">已發單</th><th className="font-normal pb-1.5 pl-3">全年保費</th>
           </tr></thead>
           <tbody>
-            {yearRows.map(r => (
-              <tr key={r.id} className="border-t border-white/[0.07] text-right">
-                <td className="py-1.5 text-left font-semibold whitespace-nowrap sticky left-0 bg-[#0c1020] pr-3">{r.name}</td>
-                {r.mo.map((v, i) => <td key={i} className={`px-1.5 ${v ? '' : 'text-white/25'}`}>{v || '–'}</td>)}
-                <td className="pl-3 font-bold text-blue-300">{r.n}</td><td className="pl-3 text-emerald-300">{r.issued}</td><td className="pl-3 text-white/80">{money(r.p)}</td>
-              </tr>
-            ))}
+            {yearRows.map(r => {
+              const open = yearOpen === r.id;
+              return (
+                <React.Fragment key={r.id}>
+                  <tr onClick={() => setYearOpen(open ? null : r.id)} className="border-t border-white/[0.07] text-right cursor-pointer hover:bg-white/[0.04]">
+                    <td className="py-1.5 text-left font-semibold whitespace-nowrap sticky left-0 bg-[#0c1020] pr-3"><span className="inline-flex items-center gap-1"><ChevronRight size={13} className={`text-white/40 transition ${open ? 'rotate-90' : ''}`} />{r.name}</span></td>
+                    {r.mo.map((v, i) => <td key={i} className={`px-1.5 ${v ? '' : 'text-white/25'}`}>{v || '–'}</td>)}
+                    <td className="pl-3 font-bold text-blue-300">{r.n}</td><td className="pl-3 text-emerald-300">{r.issued}</td><td className="pl-3 text-white/80">{money(r.p)}</td>
+                  </tr>
+                  {open && (
+                    <tr><td colSpan={16} className="bg-white/[0.03] px-3 py-2 text-left">
+                      {r.n === 0 ? <p className="text-[12px] text-white/40 py-2">{yearSel} 年沒有報件</p> : detailTable(yearRecs.filter(x => String(x.agentId) === String(r.id)), false)}
+                    </td></tr>
+                  )}
+                </React.Fragment>
+              );
+            })}
             <tr className="border-t border-white/25 text-right font-bold">
               <td className="py-1.5 text-left sticky left-0 bg-[#0c1020] pr-3">合計</td>
               {yearTotal.mo.map((v, i) => <td key={i} className="px-1.5">{v || '–'}</td>)}
@@ -6558,7 +6962,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
           </tbody>
         </table>
       </div>
-      <p className="text-[10.5px] text-white/35 mt-2">依成交日期的年份統計；離職同仁的案件已併入承接主管。</p>
+      <p className="text-[10.5px] text-white/35 mt-2">依報件日期的年份統計（受理中＋已發單都算報件）；離職同仁的案件已併入承接主管。</p>
     </div>
   ) : null;
 
@@ -6595,7 +6999,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
         </div>
         <div className="relative shrink-0">
           <select value={month} onChange={e => setMonth(e.target.value)} className="appearance-none rounded-full border border-white/10 bg-white/[0.08] pl-3 pr-7 py-2.5 text-[12px] font-bold outline-none">
-            {months.map(m => <option key={m} value={m}>{m.replace('-', '年')}月</option>)}
+            {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-white/50 text-[10px]">▾</span>
         </div>
@@ -6608,15 +7012,15 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
               <div key={t.l} className={`${glass} px-3.5 py-3`}>
                 <div className="flex items-center gap-2"><span className={`w-7 h-7 rounded-full flex items-center justify-center ${t.c}`}><Icon size={14} /></span><span className="text-[12px] text-white/70 truncate">{t.l}</span></div>
                 <p className="mt-2 leading-none"><b className="text-[24px] font-bold tabular-nums">{t.v}</b>{t.u && <span className="text-[13px] text-white/60 ml-1">{t.u}</span>}</p>
-                {t.d !== undefined && <p className={`text-[11px] mt-1.5 font-bold ${t.d >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{t.d >= 0 ? '↑' : '↓'} {Math.abs(t.d)}% <span className="text-white/40 font-normal">較上月</span></p>}
+                {t.d !== undefined && <p className={`text-[11px] mt-1.5 font-bold ${t.d >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{t.d >= 0 ? '↑' : '↓'} {Math.abs(t.d)}% <span className="text-white/40 font-normal">{month.length === 4 ? '較上年' : '較上月'}</span></p>}
                 {t.sub && <p className="text-[11px] text-white/45 mt-1.5">{t.sub}</p>}
                 {t.bar !== undefined && <div className="h-1.5 rounded-full bg-white/10 mt-1.5 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-violet-400" style={{ width: `${t.bar}%` }}></div></div>}
               </div>
             ); })}
           </div>
           <div className="grid grid-cols-2 gap-2.5 mb-3">
-            <WarDonut title="案件狀態分佈" centerTop={inMonth.length} centerBottom="本月案件" parts={parts.map(p => ({ label: p.label, color: p.color, v: p.n, text: `${p.n} 件` }))} />
-            <WarDonut title="保費金額分佈" centerTop={money(sumP(inMonth))} centerBottom="本月保費" parts={parts.map(p => ({ label: p.label, color: p.color, v: p.p, text: money(p.p) }))} />
+            <WarDonut title="案件狀態分佈" centerTop={inMonth.length} centerBottom={per + '案件'} parts={parts.map(p => ({ label: p.label, color: p.color, v: p.n, text: `${p.n} 件` }))} />
+            <WarDonut title="保費金額分佈" centerTop={money(sumP(inMonth))} centerBottom={per + '保費'} parts={parts.map(p => ({ label: p.label, color: p.color, v: p.p, text: money(p.p) }))} />
           </div>
         </>
       )}
@@ -6658,7 +7062,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
       </div>
 
       <div className="grid grid-cols-3 gap-2.5 mb-2">
-        {[['今日回報', `${todayN} 件`], ['本月累計', `${inMonth.length} 件`], ['本月保費', money(sumP(inMonth))]].map(([l, v]) => (
+        {[['今日回報', `${todayN} 件`], [per + '累計', `${inMonth.length} 件`], [per + '保費', money(sumP(inMonth))]].map(([l, v]) => (
           <div key={l} className={`${glass} px-3 py-3`}><p className="text-[11px] text-white/50">{l}</p><p className="text-[16px] font-bold tabular-nums mt-0.5 truncate">{v}</p></div>
         ))}
       </div>
@@ -6674,7 +7078,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
               ))}
             </div>
             <select value={month} onChange={e => setMonth(e.target.value)} className="bg-white/[0.08] border border-white/10 rounded-xl px-3 py-1.5 text-[13px] font-bold text-white outline-none">
-              {months.map(m => <option key={m} value={m} className="text-gray-900">{m.replace('-', '年')}月</option>)}
+              {months.map(m => <option key={m} value={m} className="text-gray-900">{monthLabel(m)}</option>)}
             </select>
             <select value={agentFilter} onChange={e => setAgentFilter(e.target.value)} className="bg-white/[0.08] border border-white/10 rounded-xl px-3 py-1.5 text-[13px] font-bold text-white outline-none">
               <option value="" className="text-gray-900">所有業務同仁</option>
@@ -6689,7 +7093,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
             <div key={t.l} className={`${glass} px-4 py-3`}>
               <div className="flex items-center gap-2"><span className={`w-7 h-7 rounded-full flex items-center justify-center ${t.c}`}><Icon size={14} /></span><span className="text-[12px] text-white/65">{t.l}</span></div>
               <p className="mt-2 leading-none"><b className="text-[26px] font-bold tabular-nums">{t.v}</b>{t.u && <span className="text-[13px] text-white/55 ml-1">{t.u}</span>}</p>
-              {t.d !== undefined && <p className={`text-[11px] mt-1.5 font-bold ${t.d >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{t.d >= 0 ? '↑' : '↓'} {Math.abs(t.d)}% <span className="text-white/40 font-normal">較上月</span></p>}
+              {t.d !== undefined && <p className={`text-[11px] mt-1.5 font-bold ${t.d >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{t.d >= 0 ? '↑' : '↓'} {Math.abs(t.d)}% <span className="text-white/40 font-normal">{month.length === 4 ? '較上年' : '較上月'}</span></p>}
               {t.sub && <p className="text-[11px] text-white/45 mt-1.5">{t.sub}</p>}
             </div>
           ); })}
@@ -6727,11 +7131,11 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
           </div>
           <div className="flex flex-col gap-3 min-h-0">
             <div className="grid grid-cols-2 gap-3 shrink-0">
-              <WarDonut title="案件狀態分佈" centerTop={inMonth.length} centerBottom="本月案件" parts={parts.map(p => ({ label: p.label, color: p.color, v: p.n, text: `${p.n} 件` }))} />
-              <WarDonut title="保費金額分佈" centerTop={money(sumP(inMonth))} centerBottom="本月保費" parts={parts.map(p => ({ label: p.label, color: p.color, v: p.p, text: money(p.p) }))} />
+              <WarDonut title="案件狀態分佈" centerTop={inMonth.length} centerBottom={per + '案件'} parts={parts.map(p => ({ label: p.label, color: p.color, v: p.n, text: `${p.n} 件` }))} />
+              <WarDonut title="保費金額分佈" centerTop={money(sumP(inMonth))} centerBottom={per + '保費'} parts={parts.map(p => ({ label: p.label, color: p.color, v: p.p, text: money(p.p) }))} />
             </div>
             <div className={`${glass} p-4 flex-1 min-h-0 flex flex-col`}>
-              <div className="flex items-center justify-between mb-2 shrink-0"><p className="text-[15px] font-bold">成員本月保費</p><span className="text-[11px] text-white/40">今日回報 {todayN} 件</span></div>
+              <div className="flex items-center justify-between mb-2 shrink-0"><p className="text-[15px] font-bold">成員{per}保費</p><span className="text-[11px] text-white/40">今日回報 {todayN} 件</span></div>
               <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5">
                 {memberBars.map(m => (
                   <div key={m.id} className="flex items-center gap-2.5">
@@ -8356,7 +8760,7 @@ const WarCollectPanel = ({ summary, deals, visibleIds, today, money, onSelect, d
   return (
     <div className="rounded-3xl border border-white/10 bg-white/[0.06] p-3.5 min-w-0 text-white">
       <div className="flex items-baseline justify-between gap-2 mb-2.5">
-        <p className="text-[14px] font-bold">本月待收／要收</p>
+        <p className="flex items-center gap-2 text-[15px] font-bold"><Layers size={17} className="text-amber-300" />本月待收／要收</p>
         <p className="text-[10px] text-white/40 shrink-0">{month.replace('-', '年')}月</p>
       </div>
       <div className="grid grid-cols-3 gap-2 mb-3">
@@ -8404,277 +8808,338 @@ const WarCollectPanel = ({ summary, deals, visibleIds, today, money, onSelect, d
   );
 };
 
-const MobileWarRoom = ({ summary, deals, visibleIds, today, onSelect, onSearch }) => {
-  const [tab, setTab] = useState('overview');
-  const [sortKey, setSortKey] = useState('premium');
+// --- 業務戰情室（新版）：KPI、卡關分布、待收／要收、案件進度、成員一覽、趨勢與目標 ---
+const WAR_PERIODS = [['month', '本月'], ['prev', '上月'], ['quarter', '本季'], ['year', '今年']];
+const warPeriod = (key, today) => {
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+  const pad = (n) => String(n).padStart(2, '0');
+  const lastDay = (yy, mm) => new Date(yy, mm, 0).getDate();
+  const cur = `${y}-${pad(m)}`;
+  const mk = (label, y1, m1, y2, m2) => {
+    const months = []; let cy = y1, cm = m1;
+    while (cy < y2 || (cy === y2 && cm <= m2)) { months.push(`${cy}-${pad(cm)}`); cm++; if (cm > 12) { cm = 1; cy++; } }
+    return { key, label, from: `${y1}-${pad(m1)}-01`, to: `${y2}-${pad(m2)}-${pad(lastDay(y2, m2))}`, months: months.filter(mo => mo <= cur) };
+  };
+  if (key === 'prev') { const d = new Date(y, m - 2, 1); return mk('上月', d.getFullYear(), d.getMonth() + 1, d.getFullYear(), d.getMonth() + 1); }
+  if (key === 'quarter') { const q = Math.floor((m - 1) / 3) * 3 + 1; return mk('本季', y, q, y, q + 2); }
+  if (key === 'year') return mk('今年', y, 1, y, 12);
+  return mk('本月', y, m, y, m);
+};
 
-  const ageDays = (r) => Math.max(0, Math.floor((new Date(today) - new Date(r.date)) / 86400000));
-  const allCases = useMemo(() => summary.flatMap(s => s.pendingCases.map(r => ({ r, member: s.member, days: ageDays(r) }))).sort((a, b) => b.days - a.days), [summary, today]);
-  const totalPremium = allCases.reduce((s, x) => s + (x.r.premium || 0), 0);
-  const stuckTotal = summary.reduce((s, x) => s + x.stuckCustomers.length, 0);
-  const visibleDeals = useMemo(() => deals.filter(d => visibleIds.has(d.ownerId)), [deals, visibleIds]);
-  const withCases = summary.filter(s => s.pendingCases.length > 0).length;
-  const avgDays = allCases.length ? Math.round(allCases.reduce((s, x) => s + x.days, 0) / allCases.length) : 0;
-
-  const buckets = WAR_AGE_BUCKETS.map((b, i) => {
-    const prev = i === 0 ? -1 : WAR_AGE_BUCKETS[i - 1].max;
-    const list = allCases.filter(x => x.days > prev && x.days <= b.max);
-    return { ...b, n: list.length, prem: list.reduce((s, x) => s + (x.r.premium || 0), 0) };
-  });
-  const money = (n) => n >= 1000000 ? '$' + (n / 1000000).toFixed(2) + 'M' : n >= 10000 ? '$' + (n / 10000).toFixed(1) + '萬' : '$' + Math.round(n);
-
-  const sorted = useMemo(() => [...summary].sort((a, b) => sortKey === 'premium' ? b.pendingTotal - a.pendingTotal : sortKey === 'cases' ? b.pendingCases.length - a.pendingCases.length : b.stuckCustomers.length - a.stuckCustomers.length), [summary, sortKey]);
-  const crown = ['text-amber-400', 'text-slate-400', 'text-orange-500'];
-  const tone = (d) => d >= 15 ? 'text-rose-500' : d >= 8 ? 'text-amber-500' : 'text-emerald-500';
-
-  const tiles = [
-    { l: '受理中案件', v: allCases.length, u: '件', s: allCases.length ? `平均卡 ${avgDays} 天` : '目前沒有', icon: FileText, c: 'bg-blue-500/25 text-blue-300' },
-    { l: '受理中保費', v: money(totalPremium), s: allCases.length ? `件均 ${money(totalPremium / allCases.length)}` : '', icon: TrendingUp, c: 'bg-emerald-500/25 text-emerald-300' },
-    { l: '卡關客戶', v: stuckTotal, u: '位', s: '已過追蹤日未處理', icon: AlertTriangle, c: 'bg-amber-500/25 text-amber-300' },
-    { l: '團隊人數', v: summary.length, u: '人', s: `${withCases} 人有案件`, icon: Users, c: 'bg-violet-500/25 text-violet-300', bar: summary.length ? Math.round(withCases / summary.length * 100) : 0 },
-  ];
-
+const WarDonutRow = ({ title, icon: Icon, centerTop, centerBottom, parts }) => {
+  const R = 40, C = 2 * Math.PI * R;
+  const total = parts.reduce((s, p) => s + p.v, 0);
+  let acc = 0;
   return (
-    <div className="md:hidden text-white -mx-1">
-      <div className="flex items-start justify-between pt-1 pb-4">
-        <div className="min-w-0">
-          <h1 className="text-[28px] font-bold tracking-tight leading-none">業務戰情室</h1>
-          <p className="text-[12px] text-white/55 mt-2">團隊受理中案件、客戶追蹤狀況與商機總覽</p>
-        </div>
-        <button onClick={onSearch} aria-label="搜尋" className="w-10 h-10 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center shrink-0 active:scale-95 transition"><Search size={18} /></button>
-      </div>
-
-      <div className="flex rounded-full border border-white/10 bg-white/[0.06] backdrop-blur-xl p-1 mb-3.5">
-        {[['overview', '團隊總覽'], ['cases', '案件進度'], ['deals', '商機追蹤']].map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`flex-1 py-2.5 text-[13px] font-bold rounded-full transition ${tab === k ? 'bg-blue-500 shadow-lg shadow-blue-500/30' : 'text-white/60'}`}>{l}</button>
-        ))}
-      </div>
-
-      {tab === 'overview' && (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 mb-3">
-            {tiles.map(t => { const Icon = t.icon; return (
-              <div key={t.l} className="rounded-3xl border border-white/10 bg-white/[0.06] backdrop-blur-xl px-3.5 py-3">
-                <div className="flex items-center gap-2"><span className={`w-7 h-7 rounded-full flex items-center justify-center ${t.c}`}><Icon size={14} /></span><span className="text-[12px] text-white/70">{t.l}</span></div>
-                <p className="mt-2 leading-none"><b className="text-[26px] font-bold tabular-nums">{t.v}</b>{t.u && <span className="text-[13px] text-white/60 ml-1">{t.u}</span>}</p>
-                <p className="text-[11px] text-white/45 mt-1.5">{t.s}</p>
-                {t.bar !== undefined && <div className="h-1.5 rounded-full bg-white/10 mt-1.5 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-violet-400" style={{ width: `${t.bar}%` }}></div></div>}
-              </div>
-            ); })}
-          </div>
-          <div className="mb-3">
-            <WarCollectPanel summary={summary} deals={deals} visibleIds={visibleIds} today={today} money={money} onSelect={onSelect} />
-          </div>
-          <div className="mb-3.5">
-            <WarDonut title="案件卡關天數" centerTop={allCases.length} centerBottom="受理中案件" parts={buckets.map(b => ({ label: b.label, color: b.color, v: b.n, text: `${b.n} 件` }))} />
-          </div>
-        </>
-      )}
-
-      <div className="-mx-4 rounded-t-[28px] bg-[#f5f6fa] text-gray-900 px-4 pt-4 pb-6 min-h-[200px]">
-        {tab === 'overview' && (
-          <>
-            <div className="flex items-center justify-between mb-2.5">
-              <p className="text-[15px] font-bold">成員列表</p>
-              <select value={sortKey} onChange={e => setSortKey(e.target.value)} className="text-[12px] font-bold text-gray-600 bg-white border border-gray-200 rounded-full px-3 py-1.5 outline-none">
-                <option value="premium">排序：受理中保費</option><option value="cases">排序：案件數</option><option value="stuck">排序：卡關客戶</option>
-              </select>
-            </div>
-            <div className="rounded-2xl bg-white border border-gray-100 overflow-hidden">
-              <div className="grid grid-cols-[1fr_34px_72px_34px_34px_14px] gap-1.5 px-3 py-2 text-[10px] font-bold text-gray-400 bg-gray-50"><span>成員</span><span className="text-center">案件</span><span className="text-right">保費</span><span className="text-center">卡關</span><span className="text-center">商機</span><span></span></div>
-              {sorted.map((x, i) => (
-                <button key={x.member.id} onClick={() => onSelect(x.member.id)} className="w-full grid grid-cols-[1fr_34px_72px_34px_34px_14px] gap-1.5 items-center px-3 py-3 border-t border-gray-50 text-left active:bg-gray-50">
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="w-5 shrink-0 text-center text-[12px] text-gray-400 font-bold">{i < 3 && x.pendingTotal > 0 ? <Crown size={15} className={crown[i]} /> : i + 1}</span>
-                    <Avatar name={x.member.name} size={32} />
-                    <span className="text-[14px] font-bold truncate">{x.member.name}</span>
-                  </span>
-                  <span className="text-center text-[14px] font-semibold tabular-nums">{x.pendingCases.length}</span>
-                  <span className="text-right text-[13px] font-semibold text-blue-600 tabular-nums">{money(x.pendingTotal)}</span>
-                  <span className={`text-center text-[14px] tabular-nums ${x.stuckCustomers.length ? 'text-amber-600 font-bold' : 'text-gray-500'}`}>{x.stuckCustomers.length}</span>
-                  <span className="text-center text-[14px] tabular-nums text-gray-600">{x.memberDeals.length}</span>
-                  <ChevronRight size={14} className="text-gray-300" />
-                </button>
-              ))}
-            </div>
-
-            <p className="text-[15px] font-bold mt-5 mb-2.5 flex items-center gap-2"><Target size={17} className="text-rose-500" />本日重點</p>
-            <div className="space-y-2">
-              {[
-                { l: '受理中案件', v: `${allCases.length} 件`, t: 'cases', c: 'text-emerald-500', Icon: CheckCircle2 },
-                { l: '卡關 15 天以上', v: `${buckets[3].n} 件`, t: 'cases', c: 'text-rose-500', Icon: AlertTriangle },
-                { l: '進行中商機', v: `${visibleDeals.length} 筆`, t: 'deals', c: 'text-sky-500', Icon: TrendingUp },
-              ].map(r => (
-                <button key={r.l} onClick={() => setTab(r.t)} className="w-full flex items-center gap-3 rounded-2xl bg-white border border-gray-100 px-3.5 py-3 text-left active:bg-gray-50">
-                  <r.Icon size={18} className={r.c} /><span className="flex-1 text-[14px] font-semibold">{r.l}</span><span className="text-[14px] font-bold tabular-nums">{r.v}</span><ChevronRight size={14} className="text-gray-300" />
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        {tab === 'cases' && (
-          <>
-            <p className="text-[15px] font-bold mb-2.5">受理中案件 <span className="text-gray-400 font-normal text-[13px]">（卡最久的在最上面）</span></p>
-            {allCases.length === 0 && <p className="text-center text-gray-400 text-sm py-10">目前沒有受理中的案件 🎉</p>}
-            <div className="space-y-2">
-              {allCases.map(({ r, member, days }) => (
-                <div key={r.id} className="rounded-2xl bg-white border border-gray-100 px-3.5 py-3 flex items-center gap-3">
-                  <Avatar name={member.name} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold truncate">{r.insuredName || '（未填被保人）'}</p>
-                    <p className="text-[12px] text-gray-400 truncate">{member.name} · {r.product || '—'}</p>
-                  </div>
-                  <div className="text-right shrink-0"><p className="text-[14px] font-bold text-blue-600 tabular-nums">{money(r.premium || 0)}</p><p className={`text-[11px] font-bold ${tone(days)}`}>卡 {days} 天</p></div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {tab === 'deals' && (
-          <>
-            <p className="text-[15px] font-bold mb-2.5">進行中商機 <span className="text-gray-400 font-normal text-[13px]">共 {visibleDeals.length} 筆</span></p>
-            {visibleDeals.length === 0 && <p className="text-center text-gray-400 text-sm py-10">目前沒有登記中的商機</p>}
-            {PIPELINE_STAGES.map(st => {
-              const list = visibleDeals.filter(d => d.stage === st);
-              if (list.length === 0) return null;
-              return (
-                <div key={st} className="mb-4">
-                  <p className="text-[12px] font-bold text-gray-500 mb-1.5">{st} · {list.length}</p>
-                  <div className="space-y-2">
-                    {list.map(d => {
-                      const owner = summary.find(s => s.member.id === d.ownerId)?.member;
-                      return (
-                        <div key={d.id} className="rounded-2xl bg-white border border-gray-100 px-3.5 py-3 flex items-center gap-3">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[14px] font-bold truncate">{d.customerName}<span className="text-gray-400 font-normal"> · {d.product}</span></p>
-                            <p className="text-[12px] text-gray-400 truncate">{owner?.name || ''}{d.expectedCloseDate ? ` · 預計 ${d.expectedCloseDate}` : ''}</p>
-                          </div>
-                          <p className="text-[14px] font-bold text-teal-600 tabular-nums shrink-0">{money(d.estimatedPremium || 0)}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
+    <div className={`${GLASS} p-4 min-w-0 h-full text-left`}>
+      <p className="flex items-center gap-2 text-[15px] font-bold mb-3">{Icon && <Icon size={17} className="text-amber-300" />}{title}</p>
+      <div className="flex items-center gap-4">
+        <div className="relative w-[112px] h-[112px] shrink-0">
+          <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+            <circle cx="50" cy="50" r={R} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="13" />
+            {total > 0 && parts.map(p => {
+              const len = (p.v / total) * C;
+              const el = <circle key={p.label} cx="50" cy="50" r={R} fill="none" stroke={p.color} strokeWidth="13" strokeDasharray={`${Math.max(0, len - (parts.filter(x => x.v > 0).length > 1 ? 1.5 : 0))} ${C}`} strokeDashoffset={-acc} />;
+              acc += len;
+              return el;
             })}
-          </>
-        )}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="text-[22px] font-bold leading-none tabular-nums">{centerTop}<span className="text-[11px] font-normal text-white/60 ml-0.5">件</span></span>
+            <span className="text-[10.5px] text-white/50 mt-1">{centerBottom}</span>
+          </div>
+        </div>
+        <div className="flex-1 min-w-0 space-y-2">
+          {parts.map(p => (
+            <div key={p.label} className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="flex items-center gap-2 text-white/75 min-w-0"><i className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color }}></i><span className="truncate">{p.label}</span></span>
+              <span className="tabular-nums text-white/90 shrink-0">{p.text}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
 };
 
-const DesktopWarRoom = ({ summary, deals, visibleIds, today, onSelect }) => {
-  const [rtab, setRtab] = useState('cases');
-  const [sortKey, setSortKey] = useState('premium');
+// 團隊業績趨勢：長條＝受理保費，金線＝目標。用量到的寬度 1:1 畫，手機上字級不縮
+const WarTrend = ({ items, hi }) => {
+  const [ref, w] = useBoxWidth();
+  const H = 196, pl = 44, pr = 8, pt = 10, pb = 26;
+  const max0 = Math.max(1, ...items.map(x => Math.max(x.prem, x.target)));
+  const bigUnit = max0 >= 1000000;
+  const unit = bigUnit ? 1000000 : 10000;
+  const raw = max0 / unit;
+  const rough = raw / 5, mag = Math.pow(10, Math.floor(Math.log10(rough))), norm = rough / mag;
+  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+  const top = Math.max(step, Math.ceil(raw / step - 1e-9) * step);
+  const ticks = []; for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
+  const tickLabel = (v) => v === 0 ? '0' : bigUnit ? `${v.toFixed(1)}M` : `${Math.round(v * 10) / 10}萬`;
+  const iw = Math.max(0, w - pl - pr), ih = H - pt - pb;
+  const band = items.length ? iw / items.length : 0;
+  const bw = Math.min(54, band * 0.5);
+  const yOf = (v) => pt + ih * (1 - Math.min(1, (v / unit) / top));
+  const cx = (i) => pl + band * (i + 0.5);
+  return (
+    <div ref={ref} className="w-full">
+      {w > 0 && (
+        <svg width={w} height={H} className="block">
+          <defs>
+            <linearGradient id="wtBarHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#60a5fa" /><stop offset="100%" stopColor="#2563eb" /></linearGradient>
+          </defs>
+          {ticks.map(v => (
+            <g key={v}>
+              <line x1={pl} x2={w - pr} y1={yOf(v * unit)} y2={yOf(v * unit)} stroke="rgba(255,255,255,.08)" />
+              <text x={pl - 8} y={yOf(v * unit) + 4} textAnchor="end" fontSize="11" fill="rgba(255,255,255,.55)">{tickLabel(v)}</text>
+            </g>
+          ))}
+          {items.map((x, i) => {
+            const y = yOf(x.prem), h = Math.max(x.prem > 0 ? 2 : 0, pt + ih - y);
+            return <rect key={x.mo} x={cx(i) - bw / 2} y={pt + ih - h} width={bw} height={h} rx="4" fill={hi.has(x.mo) ? 'url(#wtBarHi)' : 'rgba(59,91,219,.42)'} />;
+          })}
+          <polyline fill="none" stroke="#fbbf24" strokeWidth="2" points={items.map((x, i) => `${cx(i)},${yOf(x.target)}`).join(' ')} />
+          {items.map((x, i) => <circle key={x.mo} cx={cx(i)} cy={yOf(x.target)} r="4" fill="#fbbf24" stroke="#0b1230" strokeWidth="1.5" />)}
+          {items.map((x, i) => <text key={x.mo} x={cx(i)} y={H - 6} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,.7)">{x.label}</text>)}
+        </svg>
+      )}
+    </div>
+  );
+};
+
+const WarRoomView = ({ summary, records, deals, visibleIds, today, onSelect, onSearch, onCase, onDeal, onAddDeal }) => {
+  const [pk, setPk] = useState('month');
+  const [tab, setTab] = useState('perf');
+  const [lt, setLt] = useState('cases');
+  const listsRef = useRef(null);
+  const goalOf = usePersonalGoalsMap();
+  const period = useMemo(() => warPeriod(pk, today), [pk, today]);
+  const money = (n) => n >= 1000000 ? '$' + (n / 1000000).toFixed(2) + 'M' : n >= 10000 ? '$' + (n / 10000).toFixed(1) + '萬' : '$' + Math.round(n);
   const ageDays = (r) => Math.max(0, Math.floor((new Date(today) - new Date(r.date)) / 86400000));
+  const tone = (d) => d >= 15 ? 'text-rose-400' : d >= 8 ? 'text-amber-400' : 'text-emerald-400';
+  const goLists = (k) => { setLt(k); setTimeout(() => listsRef.current && listsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
+
+  const members = useMemo(() => summary.map(s => s.member), [summary]);
   const allCases = useMemo(() => summary.flatMap(s => s.pendingCases.map(r => ({ r, member: s.member, days: ageDays(r) }))).sort((a, b) => b.days - a.days), [summary, today]);
   const totalPremium = allCases.reduce((s, x) => s + (x.r.premium || 0), 0);
   const stuckTotal = summary.reduce((s, x) => s + x.stuckCustomers.length, 0);
   const visibleDeals = useMemo(() => deals.filter(d => visibleIds.has(d.ownerId)), [deals, visibleIds]);
   const withCases = summary.filter(s => s.pendingCases.length > 0).length;
-  const avgDays = allCases.length ? Math.round(allCases.reduce((s, x) => s + x.days, 0) / allCases.length) : 0;
   const buckets = WAR_AGE_BUCKETS.map((b, i) => {
     const prev = i === 0 ? -1 : WAR_AGE_BUCKETS[i - 1].max;
     const list = allCases.filter(x => x.days > prev && x.days <= b.max);
-    return { ...b, n: list.length, prem: list.reduce((s, x) => s + (x.r.premium || 0), 0) };
+    return { ...b, n: list.length };
   });
-  const money = (n) => n >= 1000000 ? '$' + (n / 1000000).toFixed(2) + 'M' : n >= 10000 ? '$' + (n / 10000).toFixed(1) + '萬' : '$' + Math.round(n);
-  const sorted = useMemo(() => [...summary].sort((a, b) => sortKey === 'premium' ? b.pendingTotal - a.pendingTotal : sortKey === 'cases' ? b.pendingCases.length - a.pendingCases.length : b.stuckCustomers.length - a.stuckCustomers.length), [summary, sortKey]);
-  const tone = (d) => d >= 15 ? 'text-rose-400' : d >= 8 ? 'text-amber-400' : 'text-emerald-400';
-  const glass = 'rounded-3xl border border-white/10 bg-white/[0.045] backdrop-blur-xl';
-  const tiles = [
-    { l: '受理中案件', v: allCases.length, u: '件', s: allCases.length ? `平均卡 ${avgDays} 天` : '目前沒有', icon: FileText, c: 'bg-blue-500/25 text-blue-300' },
-    { l: '受理中保費', v: money(totalPremium), s: allCases.length ? `件均 ${money(totalPremium / allCases.length)}` : '', icon: TrendingUp, c: 'bg-emerald-500/25 text-emerald-300' },
-    { l: '卡關客戶', v: stuckTotal, u: '位', s: '已過追蹤日未處理', icon: AlertTriangle, c: 'bg-amber-500/25 text-amber-300' },
-    { l: '團隊人數', v: summary.length, u: '人', s: `${withCases} 人有案件`, icon: Users, c: 'bg-violet-500/25 text-violet-300' },
+
+  // 與上月比：本月新受理件數／保費、本月新進成員
+  const kpi = useMemo(() => {
+    const m = today.slice(0, 7), pm = planShiftMonth(m, -1);
+    const inM = (mo) => records.filter(r => visibleIds.has(r.agentId) && String(r.date || '').startsWith(mo));
+    const sum = (l) => l.reduce((a, r) => a + (Number(r.premium) || 0), 0);
+    const cur = inM(m), prev = inM(pm);
+    return { newN: cur.length, nDelta: deltaPct(cur.length, prev.length), pDelta: deltaPct(sum(cur), sum(prev)), newM: members.filter(mm => String(mm.promotionDates?.registered || '').startsWith(m)).length };
+  }, [records, visibleIds, members, today]);
+
+  // 選定期間：每人的受理件數／保費／目標
+  const perf = useMemo(() => summary.map(s => {
+    const recs = records.filter(r => r.agentId === s.member.id && monthInRange(r.date, period.from, period.to));
+    const prem = recs.reduce((a, r) => a + (Number(r.premium) || 0), 0);
+    const target = period.months.reduce((a, mo) => a + goalOf(s.member.id, mo).salesTarget, 0);
+    return { ...s, n: recs.length, issued: recs.filter(r => r.status === '已發單').length, prem, target, rate: target > 0 ? Math.round(prem / target * 100) : 0 };
+  }), [summary, records, period, goalOf]);
+  const pTot = perf.reduce((a, x) => a + x.prem, 0), tTot = perf.reduce((a, x) => a + x.target, 0);
+  const tRate = tTot > 0 ? Math.round(pTot / tTot * 100) : 0;
+  const acceptN = perf.reduce((a, x) => a + x.n, 0), issuedN = perf.reduce((a, x) => a + x.issued, 0);
+  const progPct = acceptN > 0 ? Math.round(issuedN / acceptN * 100) : 0;
+
+  const trend = useMemo(() => {
+    const cur = today.slice(0, 7);
+    return [5, 4, 3, 2, 1, 0].map(i => planShiftMonth(cur, -i)).map(mo => ({
+      mo, label: Number(mo.slice(5)) + '月',
+      prem: records.filter(r => visibleIds.has(r.agentId) && String(r.date || '').startsWith(mo)).reduce((a, r) => a + (Number(r.premium) || 0), 0),
+      target: members.reduce((a, m) => a + goalOf(m.id, mo).salesTarget, 0),
+    }));
+  }, [records, visibleIds, members, goalOf, today]);
+  const hi = useMemo(() => new Set(period.months), [period]);
+
+  const overdue = (c) => Math.max(0, Math.floor((new Date(today) - new Date(c.nextFollowUpDate)) / 86400000));
+  const dealSum = (x) => x.memberDeals.reduce((a, d) => a + (Number(d.estimatedPremium) || 0), 0);
+  const monthStr = today.slice(0, 7);
+  const rateBar = (rate) => (
+    <span className="flex items-center gap-2 min-w-0">
+      <b className="w-10 text-right tabular-nums text-[12.5px] shrink-0">{rate > 999 ? '999%+' : rate + '%'}</b>
+      <span className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden min-w-[24px]"><span className={`block h-full rounded-full ${rate >= 100 ? 'bg-emerald-400' : 'bg-blue-400'}`} style={{ width: `${Math.min(100, rate)}%` }}></span></span>
+    </span>
+  );
+  const TABS = {
+    perf: { l: '業績', h: ['件數', '受理保費', '達成率'], rows: [...perf].sort((a, b) => b.prem - a.prem || b.n - a.n), on: x => x.prem > 0,
+      cells: x => [<span className="tabular-nums text-[13.5px]">{x.n}</span>, <b className="tabular-nums text-[13px] text-blue-200">{money(x.prem)}</b>, rateBar(x.rate)] },
+    cases: { l: '案件', h: ['受理中', '保費', '最久卡關'], rows: [...summary].sort((a, b) => b.pendingTotal - a.pendingTotal || b.pendingCases.length - a.pendingCases.length), on: x => x.pendingCases.length > 0,
+      cells: x => { const d = Math.max(0, ...x.pendingCases.map(ageDays)); return [<span className="tabular-nums text-[13.5px]">{x.pendingCases.length}</span>, <b className="tabular-nums text-[13px] text-blue-200">{money(x.pendingTotal)}</b>, <span className={`tabular-nums text-[13px] font-bold ${x.pendingCases.length ? tone(d) : 'text-white/35'}`}>{x.pendingCases.length ? `${d} 天` : '—'}</span>]; } },
+    stuck: { l: '卡關', h: ['客戶數', '最久逾期', '最急客戶'], rows: [...summary].sort((a, b) => b.stuckCustomers.length - a.stuckCustomers.length), on: x => x.stuckCustomers.length > 0,
+      cells: x => { const w = [...x.stuckCustomers].sort((a, b) => overdue(b) - overdue(a))[0]; return [<span className={`tabular-nums text-[13.5px] ${x.stuckCustomers.length ? 'text-amber-300 font-bold' : ''}`}>{x.stuckCustomers.length}</span>, <span className="tabular-nums text-[13px]">{w ? `${overdue(w)} 天` : '—'}</span>, <span className="text-[12.5px] text-white/70 truncate">{w ? w.name : '—'}</span>]; } },
+    deals: { l: '商機', h: ['筆數', '預估保費', '本月預計'], rows: [...summary].sort((a, b) => dealSum(b) - dealSum(a) || b.memberDeals.length - a.memberDeals.length), on: x => x.memberDeals.length > 0,
+      cells: x => [<span className="tabular-nums text-[13.5px]">{x.memberDeals.length}</span>, <b className="tabular-nums text-[13px] text-teal-200">{money(dealSum(x))}</b>, <span className="tabular-nums text-[13px]">{x.memberDeals.filter(d => String(d.expectedCloseDate || '').startsWith(monthStr)).length} 筆</span>] },
+  };
+  const T = TABS[tab];
+  const gridCols = 'grid-cols-[16px_minmax(0,1fr)_30px_58px_74px] sm:grid-cols-[24px_minmax(0,1fr)_56px_92px_minmax(110px,.9fr)]';
+
+  const kpis = [
+    { l: '受理中案件', v: allCases.length, u: '件', d: <Delta v={kpi.nDelta} suffix="%" />, s: `本月新受理 ${kpi.newN} 件（較上月）`, Icon: FileText, c: 'bg-blue-500/20 text-blue-300' },
+    { l: '受理中保費', v: money(totalPremium), d: <Delta v={kpi.pDelta} suffix="%" />, s: allCases.length ? `件均 ${money(totalPremium / allCases.length)}` : '目前沒有受理中案件', Icon: Layers, c: 'bg-amber-500/20 text-amber-300' },
+    { l: '卡關客戶', v: stuckTotal, u: '件', d: <span className="text-white/35">—</span>, s: '已過追蹤日、尚未處理', Icon: AlertTriangle, c: 'bg-amber-500/20 text-amber-300' },
+    { l: '團隊人數', v: summary.length, u: '人', d: <Delta v={kpi.newM || null} />, s: `${withCases} 人有受理中案件`, Icon: Users, c: 'bg-violet-500/20 text-violet-300' },
   ];
-  const cols = 'grid-cols-[minmax(0,1fr)_56px_84px_56px_56px]';
-  return (
-    <div className="hidden md:flex flex-col gap-3 h-full md:min-h-[840px] text-white animate-fade-in">
-      <div className="shrink-0">
-        <h1 className="text-[26px] font-bold tracking-tight leading-none">業務戰情室</h1>
-        <p className="text-[12px] text-white/45 mt-1.5">團隊受理中案件、客戶追蹤狀況與商機總覽</p>
+
+  const caseRows = allCases.length === 0
+    ? <p className="text-center text-white/40 text-sm py-10">目前沒有受理中的案件 🎉</p>
+    : allCases.map(({ r, member, days }) => (
+      <div key={r.id} onClick={() => onCase && onCase(r)} className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.06] px-3 py-2.5 flex items-center gap-3 cursor-pointer transition text-left">
+        <Avatar name={member.name} size={36} />
+        <div className="min-w-0 flex-1"><p className="text-[14px] font-bold truncate">{r.insuredName || '（未填被保人）'}</p><p className="text-[11.5px] text-white/45 truncate">{member.name} · {r.product || '—'}</p></div>
+        <div className="text-right shrink-0"><p className="text-[14px] font-bold text-blue-300 tabular-nums">{money(r.premium || 0)}</p><p className={`text-[11px] font-bold ${tone(days)}`}>卡 {days} 天</p></div>
+        <ChevronRight size={15} className="text-white/30 shrink-0" />
       </div>
-      <div className="grid grid-cols-4 gap-3 shrink-0">
-        {tiles.map(t => { const Icon = t.icon; return (
-          <div key={t.l} className={`${glass} px-4 py-3`}>
-            <div className="flex items-center gap-2"><span className={`w-7 h-7 rounded-full flex items-center justify-center ${t.c}`}><Icon size={14} /></span><span className="text-[12px] text-white/65">{t.l}</span></div>
-            <p className="mt-2 leading-none"><b className="text-[28px] font-bold tabular-nums">{t.v}</b>{t.u && <span className="text-[13px] text-white/55 ml-1">{t.u}</span>}</p>
-            <p className="text-[11px] text-white/40 mt-1.5">{t.s || ' '}</p>
+    ));
+  const dealRows = visibleDeals.length === 0
+    ? <p className="text-center text-white/40 text-sm py-10">目前沒有登記中的商機</p>
+    : PIPELINE_STAGES.map(st => {
+      const list = visibleDeals.filter(d => d.stage === st);
+      if (!list.length) return null;
+      return (
+        <div key={st} className="mb-2">
+          <p className="text-[11.5px] font-bold text-white/45 mb-1.5 text-left">{st} · {list.length}</p>
+          <div className="space-y-2">{list.map(d => {
+            const owner = members.find(m => m.id === d.ownerId);
+            return (
+              <div key={d.id} onClick={() => onDeal && onDeal(d)} className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.06] px-3 py-2.5 flex items-center gap-3 cursor-pointer transition text-left">
+                {owner && <Avatar name={owner.name} size={32} />}
+                <div className="min-w-0 flex-1"><p className="text-[14px] font-bold truncate">{d.customerName}<span className="text-white/40 font-normal"> · {d.product}</span></p><p className="text-[11.5px] text-white/45 truncate">{owner?.name || ''}{d.expectedCloseDate ? ` · 預計 ${d.expectedCloseDate}` : ''}</p></div>
+                <p className="text-[14px] font-bold text-teal-300 tabular-nums shrink-0">{money(d.estimatedPremium || 0)}</p>
+                <ChevronRight size={15} className="text-white/30 shrink-0" />
+              </div>
+            );
+          })}</div>
+        </div>
+      );
+    });
+
+  return (
+    <div className="text-white flex flex-col gap-3 animate-fade-in pb-6">
+      <SunHero src="/hero/war.webp">
+        <div className="relative px-4 md:px-6 py-4 md:py-5 min-h-[150px] md:min-h-[132px] text-left">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 md:w-12 md:h-12 rounded-2xl bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0"><Target size={26} className="text-amber-300" /></span>
+            <h1 className="text-[28px] md:text-[34px] font-bold tracking-tight leading-none">業務戰情室</h1>
+            <p className="hidden md:block ml-3 text-[14px] text-white/65 self-end pb-0.5">即時掌握團隊業績・追蹤進度・達成目標</p>
+          </div>
+          <p className="md:hidden text-[12px] text-white/80 mt-2.5">即時掌握團隊業績・追蹤進度・達成目標</p>
+          <div className="flex items-center gap-3 mt-3.5 flex-wrap">
+            <label className="relative inline-flex items-center">
+              <Calendar size={15} className="absolute left-3 text-white/70 pointer-events-none" />
+              <select value={pk} onChange={e => setPk(e.target.value)} className="appearance-none h-10 pl-9 pr-8 rounded-xl bg-black/30 border border-white/20 text-[14px] font-semibold text-white outline-none">
+                {WAR_PERIODS.map(([k, l]) => <option key={k} value={k} className="text-gray-900">{l}</option>)}
+              </select>
+              <ChevronDown size={14} className="absolute right-3 text-white/70 pointer-events-none" />
+            </label>
+            <span className="text-[12.5px] md:text-[13.5px] text-white/70 tabular-nums">{period.from.replace(/-/g, '/')} – {period.to.replace(/-/g, '/')}</span>
+            {onSearch && <button onClick={onSearch} aria-label="搜尋" className="md:hidden ml-auto w-10 h-10 rounded-full bg-black/30 border border-white/20 flex items-center justify-center"><Search size={17} /></button>}
+          </div>
+          <p className="hidden md:block absolute md:right-[24%] md:top-5 text-white/90 md:text-[19px] -rotate-6 whitespace-nowrap" style={SCRIPT_FONT}>目標一致・全力以赴</p>
+        </div>
+      </SunHero>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpis.map(t => { const Icon = t.Icon; return (
+          <div key={t.l} className={`${GLASS} px-3.5 py-3 min-w-0 text-left`}>
+            <div className="flex items-center gap-3">
+              <span className={`w-9 h-9 md:w-11 md:h-11 rounded-2xl flex items-center justify-center shrink-0 ${t.c}`}><Icon size={20} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12.5px] text-white/75 truncate">{t.l}</p>
+                <div className="flex items-baseline justify-between gap-x-2 flex-wrap">
+                  <p className="leading-tight"><b className="text-[24px] md:text-[28px] font-bold tabular-nums">{t.v}</b>{t.u && <span className="text-[13px] text-white/60 ml-1">{t.u}</span>}</p>
+                  <span className="text-[11.5px] shrink-0">{t.d}</span>
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-white/45 mt-1.5 truncate">{t.s}</p>
           </div>
         ); })}
       </div>
-      <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
-        <div className="flex flex-col gap-3 min-h-0">
-          <div className="grid grid-cols-2 gap-3 shrink-0">
-            <WarDonut title="案件卡關天數" centerTop={allCases.length} centerBottom="受理中案件" parts={buckets.map(b => ({ label: b.label, color: b.color, v: b.n, text: `${b.n} 件` }))} />
-            <WarCollectPanel summary={summary} deals={deals} visibleIds={visibleIds} today={today} money={money} onSelect={onSelect} dense />
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1fr] gap-3">
+        <div className="order-1"><WarDonutRow title="案件卡關天數分布" icon={ClipboardList} centerTop={allCases.length} centerBottom="受理中案件" parts={buckets.map(b => ({ label: b.label, color: b.color, v: b.n, text: `${b.n} 件` }))} /></div>
+        <div className={`${GLASS} p-4 min-w-0 text-left order-2 xl:order-3 flex flex-col`}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-[15px] font-bold"><Target size={17} className="text-amber-300" />案件進度</p>
+            <button onClick={() => goLists('deals')} className="flex items-center gap-0.5 text-[11.5px] text-white/65 hover:text-white">查看商機追蹤<ChevronRight size={13} /></button>
           </div>
-          <div className={`${glass} p-4 flex-1 min-h-0 flex flex-col`}>
-            <div className="flex items-center justify-between mb-2 shrink-0">
-              <p className="text-[15px] font-bold">成員列表</p>
-              <select value={sortKey} onChange={e => setSortKey(e.target.value)} className="bg-white/[0.08] border border-white/10 rounded-xl px-3 py-1 text-[12px] font-bold text-white outline-none">
-                <option value="premium" className="text-gray-900">排序：受理中保費</option><option value="cases" className="text-gray-900">排序：案件數</option><option value="stuck" className="text-gray-900">排序：卡關客戶</option>
-              </select>
-            </div>
-            <div className={`grid ${cols} gap-2 px-2 pb-1.5 text-[10px] font-bold text-white/35 shrink-0`}><span>成員</span><span className="text-center">案件</span><span className="text-right">保費</span><span className="text-center">卡關</span><span className="text-center">商機</span></div>
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar divide-y divide-white/[0.06]">
-              {sorted.map((x, i) => (
-                <button key={x.member.id} onClick={() => onSelect(x.member.id)} className={`w-full grid ${cols} gap-2 items-center px-2 py-2 text-left hover:bg-white/[0.05]`}>
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className={`w-5 shrink-0 text-center text-[12px] font-bold ${i < 3 && x.pendingTotal > 0 ? 'text-amber-400' : 'text-white/35'}`}>{i + 1}</span>
-                    <Avatar name={x.member.name} size={30} />
-                    <span className="text-[13px] font-bold truncate">{x.member.name}</span>
-                  </span>
-                  <span className="text-center text-[13px] tabular-nums">{x.pendingCases.length}</span>
-                  <span className="text-right text-[13px] font-bold text-blue-300 tabular-nums">{money(x.pendingTotal)}</span>
-                  <span className={`text-center text-[13px] tabular-nums ${x.stuckCustomers.length ? 'text-amber-400 font-bold' : 'text-white/45'}`}>{x.stuckCustomers.length}</span>
-                  <span className="text-center text-[13px] tabular-nums text-white/70">{x.memberDeals.length}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="mt-3 leading-none"><b className="text-[32px] font-bold tabular-nums">{issuedN}</b><span className="text-[17px] text-white/60"> / {acceptN} 件</span></p>
+          <p className="text-[11.5px] text-white/45 mt-1.5">{period.label}已發單 ／ 受理</p>
+          <div className="flex items-center gap-3 mt-auto pt-4"><div className="flex-1 h-3 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-300" style={{ width: `${progPct}%` }}></div></div><b className="text-[15px] tabular-nums w-11 text-right">{progPct}%</b></div>
+          <button onClick={() => goLists('cases')} className="mt-3 flex items-center justify-between rounded-xl bg-white/[0.06] hover:bg-white/[0.1] px-3 py-2 text-[12.5px] text-white/85"><span>受理中 {allCases.length} 件・點此處理成交／取消</span><ChevronRight size={14} /></button>
         </div>
-        <div className={`${glass} p-4 flex flex-col min-h-0`}>
-          <div className="flex rounded-full border border-white/10 bg-white/[0.06] p-1 mb-3 shrink-0">
-            {[['cases', `案件進度 ${allCases.length}`], ['deals', `商機追蹤 ${visibleDeals.length}`]].map(([k, l]) => (
-              <button key={k} onClick={() => setRtab(k)} className={`flex-1 py-1.5 text-[13px] font-bold rounded-full transition ${rtab === k ? 'bg-blue-500 shadow-lg shadow-blue-500/30' : 'text-white/60'}`}>{l}</button>
+        <div className="order-3 xl:order-2 md:col-span-2 xl:col-span-1 min-w-0">
+          <WarCollectPanel summary={summary} deals={deals} visibleIds={visibleIds} today={today} money={money} onSelect={onSelect} dense />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-3">
+        <div className={`${GLASS} p-4 min-w-0 order-2 xl:order-1 text-left`}>
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <p className="flex items-center gap-2 text-[15px] font-bold"><Users size={18} className="text-amber-300" />成員業績一覽<span className="text-[11px] font-normal text-white/40">{tab === 'perf' ? period.label : '目前'}</span></p>
+            <div className="inline-flex rounded-full border border-white/15 bg-white/[0.06] p-0.5">
+              {Object.entries(TABS).map(([k, v]) => <button key={k} onClick={() => setTab(k)} className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-bold transition ${tab === k ? 'border border-amber-300/70 bg-amber-400/10 text-amber-200' : 'text-white/60'}`}>{v.l}</button>)}
+            </div>
+          </div>
+          <div className={`grid ${gridCols} gap-x-2 px-2 pb-1.5 text-[11px] font-bold text-white/40`}><span>#</span><span>成員</span><span className="text-center">{T.h[0]}</span><span className="text-right">{T.h[1]}</span><span className="pl-2">{T.h[2]}</span></div>
+          <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+            {T.rows.map((x, i) => (
+              <button key={x.member.id} onClick={() => onSelect(x.member.id)} className={`w-full grid ${gridCols} gap-x-2 items-center px-2 py-2 text-left hover:bg-white/[0.05]`}>
+                <span className="text-center text-[12.5px] font-bold text-white/45">{i === 0 && T.on(x) ? <Crown size={15} className="text-amber-400 mx-auto" /> : i + 1}</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <Avatar name={x.member.name} size={32} />
+                  <span className="min-w-0"><span className="block text-[13.5px] font-bold truncate">{x.member.name}</span><span className="block text-[10.5px] text-white/50 truncate">{x.member.role}</span></span>
+                </span>
+                {T.cells(x).map((c, j) => <span key={j} className={`min-w-0 ${j === 0 ? 'text-center' : j === 1 ? 'text-right' : 'pl-2'}`}>{c}</span>)}
+              </button>
             ))}
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2">
-            {rtab === 'cases' && (allCases.length === 0
-              ? <p className="text-center text-white/40 text-sm py-10">目前沒有受理中的案件 🎉</p>
-              : allCases.map(({ r, member, days }) => (
-                <div key={r.id} className="rounded-2xl bg-white/[0.05] border border-white/[0.06] px-3 py-2.5 flex items-center gap-3">
-                  <Avatar name={member.name} size={34} />
-                  <div className="min-w-0 flex-1"><p className="text-[13px] font-bold truncate">{r.insuredName || '（未填被保人）'}</p><p className="text-[11px] text-white/40 truncate">{member.name} · {r.product || '—'}</p></div>
-                  <div className="text-right shrink-0"><p className="text-[13px] font-bold text-blue-300 tabular-nums">{money(r.premium || 0)}</p><p className={`text-[11px] font-bold ${tone(days)}`}>卡 {days} 天</p></div>
-                </div>
-              )))}
-            {rtab === 'deals' && (visibleDeals.length === 0
-              ? <p className="text-center text-white/40 text-sm py-10">目前沒有登記中的商機</p>
-              : PIPELINE_STAGES.map(st => {
-                const list = visibleDeals.filter(d => d.stage === st);
-                if (!list.length) return null;
-                return (
-                  <div key={st} className="mb-2">
-                    <p className="text-[11px] font-bold text-white/45 mb-1.5">{st} · {list.length}</p>
-                    <div className="space-y-2">{list.map(d => {
-                      const owner = summary.find(s => s.member.id === d.ownerId)?.member;
-                      return (
-                        <div key={d.id} className="rounded-2xl bg-white/[0.05] border border-white/[0.06] px-3 py-2.5 flex items-center gap-3">
-                          {owner && <Avatar name={owner.name} size={30} />}
-                          <div className="min-w-0 flex-1"><p className="text-[13px] font-bold truncate">{d.customerName}<span className="text-white/40 font-normal"> · {d.product}</span></p><p className="text-[11px] text-white/40 truncate">{owner?.name || ''}{d.expectedCloseDate ? ` · 預計 ${d.expectedCloseDate}` : ''}</p></div>
-                          <p className="text-[13px] font-bold text-teal-300 tabular-nums shrink-0">{money(d.estimatedPremium || 0)}</p>
-                        </div>
-                      );
-                    })}</div>
-                  </div>
-                );
-              }))}
+        </div>
+
+        <div className="space-y-3 min-w-0 order-1 xl:order-2 text-left">
+          <div className={`${GLASS} p-4`}>
+            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+              <p className="flex items-center gap-2 text-[15px] font-bold"><BarChartIcon size={18} className="text-amber-300" />團隊業績趨勢</p>
+              <div className="flex items-center gap-3 text-[11.5px] text-white/70"><span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-full bg-blue-400"></i>受理保費</span><span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-full bg-amber-400"></i>目標</span></div>
+            </div>
+            <WarTrend items={trend} hi={hi} />
+          </div>
+          <div className={`${GLASS} p-4`}>
+            <p className="flex items-center gap-2 text-[15px] font-bold"><Trophy size={17} className="text-amber-300" />{period.label}團隊目標</p>
+            <div className="flex items-end justify-between gap-2 mt-2 flex-wrap">
+              <p className="leading-tight"><b className="text-[28px] font-bold tabular-nums">{money(pTot)}</b><span className="text-[15px] text-white/60"> / {money(tTot)}</span></p>
+              <p className="text-right"><span className="text-[12px] text-white/60 mr-1.5">達成率</span><b className="text-[22px] text-emerald-300 tabular-nums">{tRate}%</b></p>
+            </div>
+            <div className="h-3 rounded-full bg-white/10 mt-3 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300" style={{ width: `${Math.min(100, tRate)}%` }}></div></div>
+            <p className="text-[10.5px] text-white/35 mt-2">目標＝各成員「個人目標」的實收保費目標加總（沒設定的人以預設值計）。</p>
+          </div>
+        </div>
+      </div>
+
+      <div ref={listsRef} className="scroll-mt-3">
+        <div className="xl:hidden flex rounded-full border border-white/10 bg-white/[0.06] p-1 mb-2.5">
+          {[['cases', `案件進度 ${allCases.length}`], ['deals', `商機追蹤 ${visibleDeals.length}`]].map(([k, l]) => (
+            <button key={k} onClick={() => setLt(k)} className={`flex-1 py-2 text-[13px] font-bold rounded-full transition ${lt === k ? 'bg-blue-500 shadow-lg shadow-blue-500/30' : 'text-white/60'}`}>{l}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          <div className={`${GLASS} p-4 min-w-0 ${lt === 'cases' ? '' : 'hidden xl:block'}`}>
+            <p className="text-[15px] font-bold mb-2.5 text-left">案件進度 <span className="text-white/40 font-normal text-[12px]">（點案件可標記成交或取消）</span></p>
+            <div className="space-y-2 max-h-[560px] overflow-y-auto no-scrollbar">{caseRows}</div>
+          </div>
+          <div className={`${GLASS} p-4 min-w-0 ${lt === 'deals' ? '' : 'hidden xl:block'}`}>
+            <div className="flex items-center justify-between mb-2.5"><p className="text-[15px] font-bold">商機追蹤 <span className="text-white/40 font-normal text-[12px]">共 {visibleDeals.length} 筆</span></p>{onAddDeal && <button onClick={onAddDeal} className="flex items-center gap-1 text-[12.5px] font-bold text-blue-300"><Plus size={14} />新增商機</button>}</div>
+            <div className="max-h-[560px] overflow-y-auto no-scrollbar">{dealRows}</div>
           </div>
         </div>
       </div>
@@ -8693,6 +9158,12 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
   const [dealForm, setDealForm] = useState(emptyDealForm);
   const [dealSaving, setDealSaving] = useState(false);
   const [managerNoteDrafts, setManagerNoteDrafts] = useState({});
+  const [actCase, setActCase] = useState(null);
+  const [actDeal, setActDeal] = useState(null);
+  const [cancelAsk, setCancelAsk] = useState(false);
+  const [actBusy, setActBusy] = useState(false);
+  const closeAct = () => { setActCase(null); setActDeal(null); setCancelAsk(false); };
+  const runAct = async (fn) => { setActBusy(true); try { await fn(); closeAct(); } catch (e) { console.error(e); } finally { setActBusy(false); } };
 
   const visibleIds = useMemo(() => getVisibleTeamIds(loggedInUser, team), [loggedInUser, team]);
   const visibleMembers = useMemo(() => team.filter(m => visibleIds.has(m.id)), [team, visibleIds]);
@@ -8706,15 +9177,16 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
     return () => unsub();
   }, []);
 
+  const openDeals = useMemo(() => deals.filter(d => d.stage !== '已成交' && d.stage !== '已取消'), [deals]);
   const summary = useMemo(() => {
     return visibleMembers.map(member => {
       const pendingCases = records.filter(r => r.agentId === member.id && r.status === '受理中');
       const stuckCustomers = customers.filter(c => c.ownerId === member.id && c.nextFollowUpDate && c.nextFollowUpDate <= today && !isContactedToday(c));
-      const memberDeals = deals.filter(d => d.ownerId === member.id).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      const memberDeals = openDeals.filter(d => d.ownerId === member.id).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
       const pendingTotal = pendingCases.reduce((s, r) => s + (r.premium || 0), 0);
       return { member, pendingCases, stuckCustomers, pendingTotal, memberDeals };
     }).sort((a, b) => b.pendingCases.length - a.pendingCases.length);
-  }, [visibleMembers, records, customers, deals, today]);
+  }, [visibleMembers, records, customers, openDeals, today]);
 
   const selectedEntry = selectedId ? summary.find(s => s.member.id === selectedId) : null;
   const isOwnEntry = selectedEntry && loggedInUser && selectedEntry.member.id === loggedInUser.id;
@@ -8843,9 +9315,61 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
   ) : null;
 
   return (
-    <div className="max-w-5xl lg:max-w-none md:max-w-none md:h-full mx-auto space-y-6 md:space-y-0 animate-fade-in pb-12 md:pb-0">
-      <MobileWarRoom summary={summary} deals={deals} visibleIds={visibleIds} today={today} onSelect={setSelectedId} onSearch={onSearch} />
-      <DesktopWarRoom summary={summary} deals={deals} visibleIds={visibleIds} today={today} onSelect={setSelectedId} />
+    <div className="max-w-5xl lg:max-w-none md:max-w-none mx-auto animate-fade-in pb-12 md:pb-0">
+      <WarRoomView summary={summary} records={records} deals={openDeals} visibleIds={visibleIds} today={today} onSelect={setSelectedId} onSearch={onSearch} onCase={setActCase} onDeal={setActDeal} onAddDeal={openAddDeal} />
+
+      {(actCase || actDeal) && (
+        <div className="fixed inset-0 z-[120] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6" onClick={closeAct}>
+          <div className="w-full md:max-w-md rounded-t-[28px] md:rounded-3xl bg-white text-gray-900 p-5 pb-8 md:pb-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-gray-400">{actCase ? '受理中案件' : '商機'}</p>
+                <h3 className="text-lg font-extrabold leading-snug truncate">{actCase ? (actCase.insuredName || '（未填被保人）') : actDeal.customerName}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">{actCase ? `${actCase.agentName || (team.find(m => m.id === actCase.agentId)?.name || '')} · ${actCase.product || '—'}` : `${(team.find(m => m.id === actDeal.ownerId)?.name || '')} · ${actDeal.product || '—'}`}</p>
+              </div>
+              <button onClick={closeAct} className="p-1 rounded-full hover:bg-gray-100 shrink-0"><X size={20} /></button>
+            </div>
+            <div className="rounded-2xl bg-gray-50 px-4 py-3 text-sm space-y-1">
+              {actCase ? (<>
+                <p className="flex justify-between"><span className="text-gray-500">保費</span><b>{formatMoney(actCase.premium || 0)}</b></p>
+                <p className="flex justify-between"><span className="text-gray-500">受理日</span><b>{actCase.date}（卡 {Math.max(0, Math.floor((new Date(today) - new Date(actCase.date)) / 86400000))} 天）</b></p>
+                {actCase.policyNumber && <p className="flex justify-between"><span className="text-gray-500">保單號碼</span><b>{actCase.policyNumber}</b></p>}
+              </>) : (<>
+                <p className="flex justify-between"><span className="text-gray-500">預估保費</span><b>{formatMoney(actDeal.estimatedPremium || 0)}</b></p>
+                <p className="flex justify-between"><span className="text-gray-500">階段</span><b>{actDeal.stage}</b></p>
+                {actDeal.expectedCloseDate && <p className="flex justify-between"><span className="text-gray-500">預計成交</span><b>{actDeal.expectedCloseDate}</b></p>}
+                {actDeal.note && <p className="text-xs text-gray-500 pt-1">{actDeal.note}</p>}
+              </>)}
+            </div>
+
+            {actDeal && (
+              <div className="mt-3">
+                <p className="text-[11px] font-bold text-gray-400 mb-1.5">調整階段</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {PIPELINE_STAGES.map(st => <button key={st} disabled={actBusy} onClick={() => runAct(() => updateDoc(doc(db, 'pipeline_deals', actDeal.id), { stage: st, updatedAt: new Date().toISOString() }))} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${actDeal.stage === st ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200'}`}>{st}</button>)}
+                </div>
+              </div>
+            )}
+
+            {!cancelAsk ? (
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button disabled={actBusy} onClick={() => runAct(() => actCase ? markCaseIssued(actCase) : updateDoc(doc(db, 'pipeline_deals', actDeal.id), { stage: '已成交', closedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }))} className="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-1.5">{actBusy ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={16} />}{actCase ? '成交（標記已發單）' : '成交'}</button>
+                <button disabled={actBusy} onClick={() => setCancelAsk(true)} className="py-3 rounded-2xl border border-rose-300 text-rose-600 font-bold text-sm disabled:opacity-50">{actCase ? '取消案件' : '取消商機'}</button>
+                {actDeal && <button disabled={actBusy} onClick={() => { const d = actDeal; closeAct(); openEditDeal(d); }} className="col-span-2 py-2.5 rounded-2xl bg-gray-100 text-gray-700 font-bold text-sm">編輯商機內容</button>}
+              </div>
+            ) : (
+              <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3">
+                <p className="text-sm font-bold text-rose-700">{actCase ? '確定要取消這件案件嗎？' : '確定要取消這筆商機嗎？'}</p>
+                <p className="text-xs text-rose-600/80 mt-1">{actCase ? '案件會從系統刪除，原本計入的受理業績也會一併移除，無法復原。' : '商機會從進行中移除（保留紀錄，不會再顯示）。'}</p>
+                <div className="grid grid-cols-2 gap-2 mt-3">
+                  <button onClick={() => setCancelAsk(false)} className="py-2.5 rounded-xl bg-white border border-gray-200 text-gray-600 font-bold text-sm">先不要</button>
+                  <button disabled={actBusy} onClick={() => runAct(() => actCase ? deleteDoc(doc(db, 'case_record', actCase.id)) : updateDoc(doc(db, 'pipeline_deals', actDeal.id), { stage: '已取消', closedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }))} className="py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm disabled:opacity-50">確定取消</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <ConfirmModal isOpen={!!dealDeleteTarget} onClose={() => setDealDeleteTarget(null)} onConfirm={handleDeleteDealConfirm} title="刪除商機" message="確定要刪除這筆商機紀錄嗎？" />
 
@@ -9221,6 +9745,7 @@ const KbBlock = ({ b }) => {
         </KbPanel>
       );
     }
+    case 'mapimg': return <ProductMapImage />;
     case 'income3': {
       const W = 340, H = 190, x0 = 34, x1 = 330, yb = 168, yt = 14, N = 5;
       const A = [50, 54, 56, 56, 56], B = [0, 12, 28, 46, 64], C = [0, 0, 10, 36, 80];
@@ -9293,6 +9818,140 @@ const NB_GROUP_CHIP = {
   violet: 'bg-violet-400/15 text-violet-200', rose: 'bg-rose-400/15 text-rose-200', indigo: 'bg-indigo-400/15 text-indigo-200',
 };
 
+const PM_W = 1024, PM_H = 1420, PM_Y0 = 100;
+const pmBox = (x, y, w, h) => ({ position: 'absolute', left: `${x / PM_W * 100}%`, top: `${(y - PM_Y0) / PM_H * 100}%`, width: `${w / PM_W * 100}%`, height: `${h / PM_H * 100}%` });
+const pmU = (n) => `${(n / 10.24).toFixed(3)}cqw`;
+const PM_CATS = [
+  { key: 'acc', name: '重大意外', abbr: 'PA', color: '#3b82f6', Ic: Car, ang: 270, box: [332, 219, 370, 98], lines: [['意外身故', '800萬']], codes: [['PA', '意外險']], cbox: [542, 1137, 218, 174], ctitle: '重大意外' },
+  { key: 'life', name: '壽險', abbr: 'L/E/Y/W/T/U', color: '#14b8a6', Ic: Umbrella, ang: 210, box: [22, 293, 291, 170], lines: [['壽險保障', '500萬']], codes: [['L', '增值型壽險'], ['E', '還本型壽險'], ['Y', '購買一年期壽險'], ['W', '首年度有壽險保障'], ['T', '台幣'], ['U', '美元']], cbox: [300, 1137, 230, 174], ctitle: '壽險' },
+  { key: 'ci', name: '重大疾病', abbr: 'DD/CIC/C', color: '#f59e0b', Ic: HeartPulse, ang: 330, box: [732, 293, 268, 182], lines: [['重大疾病／傷病', ''], ['一次金', '300萬']], codes: [['DD', '重大疾病'], ['CIC', '重大傷病'], ['C', '癌症']], cbox: [770, 1137, 220, 174], ctitle: '重大疾病' },
+  { key: 'med', name: '疾病醫療', abbr: 'HS/HI/SI', color: '#a855f7', Ic: BedDouble, ang: 150, box: [18, 522, 292, 210], lines: [['醫療實支實付', '20萬'], ['住院', '6,000/天'], ['手術', '40萬']], codes: [['HS', '實支實付'], ['HI', '住院日額'], ['SI', '手術']], cbox: [300, 1322, 230, 165], ctitle: '醫療' },
+  { key: 'ltc', name: '長期照顧', abbr: 'LTC', color: '#94a3b8', Ic: Accessibility, ang: 30, box: [733, 540, 272, 160], lines: [['長照給付', '3萬/月']], codes: [['LTC', '長照']], cbox: [788, 1322, 202, 165], ctitle: '長照' },
+  { key: 'accmed', name: '意外醫療', abbr: 'MR/DHI/BB/AI', color: '#10b981', Ic: Bandage, ang: 90, box: [321, 716, 396, 198], lines: [['意外實支實付', '5萬/次'], ['意外住院', '9,000/天'], ['骨折', '45萬'], ['薪水補償', '3萬/月']], codes: [['MR', '意外實支實付'], ['BB', '骨折'], ['AI', '薪水補償'], ['DHI', '意外住院']], cbox: [542, 1322, 236, 165], ctitle: '意外' },
+];
+const PM_QUOTA = [
+  [['壽險', '500萬', '#14b8a6'], ['醫療實支', '20萬', '#a855f7'], ['意外實支', '5萬/次', '#10b981'], ['薪水補償', '3萬/月', '#10b981']],
+  [['意外身故', '800萬', '#3b82f6'], ['住院', '6,000/天', '#a855f7'], ['意外住院', '9,000/天', '#10b981'], ['長照', '3萬/月', '#94a3b8']],
+  [['重大疾病', '300萬', '#f59e0b'], ['手術', '40萬', '#a855f7'], ['骨折', '45萬', '#10b981']],
+];
+const PM_GENERAL = [['T', '定期型商品'], ['P', '有保價金的終身型商品'], ['數字開頭', '繳費年期'], ['數字結尾', '商品第幾代'], ['H開頭', '外溢'], ['R結尾', '附約']];
+const PM_LINKS = [
+  [[313, 398], [345, 398], [362, 420]], [[732, 400], [702, 398], [682, 414]], [[310, 632], [336, 632], [360, 622]],
+  [[733, 632], [706, 632], [682, 622]], [[517, 316], [519, 336]], [[519, 720], [519, 706]],
+];
+
+const ProductMapView = () => {
+  const C = 110, R = 104;
+  const pt = (deg, r) => [C + r * Math.cos(deg * Math.PI / 180), C + r * Math.sin(deg * Math.PI / 180)];
+  const sector = (a) => { const [x1, y1] = pt(a - 30, R), [x2, y2] = pt(a + 30, R); return `M${C} ${C} L${x1.toFixed(1)} ${y1.toFixed(1)} A${R} ${R} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`; };
+  const cardStyle = (c) => ({ border: `${pmU(2)} solid ${c.color}aa`, background: `linear-gradient(160deg, ${c.color}40, ${c.color}10)`, boxShadow: `0 0 ${pmU(16)} ${c.color}33`, borderRadius: pmU(22) });
+  const head = (c, big) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: pmU(10) }}>
+      <c.Ic style={{ width: pmU(big ? 38 : 30), height: pmU(big ? 38 : 30), color: c.color, flexShrink: 0 }} />
+      <div style={{ minWidth: 0, lineHeight: 1.05 }}>
+        <b style={{ fontSize: pmU(28), color: '#fff' }}>{c.name}</b>
+        {big && <span style={{ fontSize: pmU(18), color: 'rgba(255,255,255,0.65)', display: c.key === 'acc' ? 'inline' : 'block', marginLeft: c.key === 'acc' ? pmU(8) : 0 }}>({c.abbr})</span>}
+      </div>
+    </div>
+  );
+  const gold = '#fcd34d';
+  return (
+    <div style={{ containerType: 'inline-size' }} className="w-full max-w-[600px] mx-auto">
+      <div style={{ position: 'relative', width: '100%', paddingBottom: `${PM_H / PM_W * 100}%`, borderRadius: pmU(26), overflow: 'hidden', background: 'radial-gradient(120% 70% at 50% 18%, #0c2c4f 0%, #06182e 55%, #041020 100%)', border: '1px solid rgba(34,211,238,0.2)' }}>
+        <div style={{ ...pmBox(40, 112, 950, 66), display: 'flex', alignItems: 'center', gap: pmU(18), flexWrap: 'nowrap' }}>
+          <b style={{ fontSize: pmU(58), color: '#fff', letterSpacing: '0.02em', whiteSpace: 'nowrap', lineHeight: 1 }}>基礎保險規劃</b>
+          <span style={{ fontSize: pmU(26), fontWeight: 800, color: '#a5f3fc', border: `${pmU(2)} solid rgba(103,232,249,0.5)`, background: 'rgba(34,211,238,0.1)', borderRadius: 999, padding: `${pmU(6)} ${pmU(20)}`, whiteSpace: 'nowrap' }}>一分鐘搞懂保險六大分類</span>
+        </div>
+        <p style={{ ...pmBox(46, 186, 960, 30), margin: 0, fontSize: pmU(21), lineHeight: 1.2, color: 'rgba(255,255,255,0.7)', whiteSpace: 'nowrap' }}>用一個圓，快速掌握保險的完整架構、基礎額度與商品代碼！</p>
+
+        <svg viewBox={`0 ${PM_Y0} ${PM_W} ${PM_H}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} aria-hidden="true">
+          {PM_LINKS.map((pts, i) => <g key={i}><polyline points={pts.map(p => p.join(',')).join(' ')} fill="none" stroke="#38bdf8" strokeOpacity="0.7" strokeWidth="3" />{pts.map((p, j) => <circle key={j} cx={p[0]} cy={p[1]} r="5" fill="#67e8f9" />)}</g>)}
+        </svg>
+
+        <svg viewBox="0 0 220 220" style={{ ...pmBox(324, 322, 390, 390), filter: 'drop-shadow(0 0 14px rgba(56,189,248,0.3))' }} role="img" aria-label="保險六大分類">
+          {PM_CATS.map(c => <path key={c.key} d={sector(c.ang)} fill={c.color} fillOpacity="0.9" stroke="#06182e" strokeWidth="3" />)}
+          {PM_CATS.map(c => { const [x, y] = pt(c.ang, 62); return (
+            <g key={c.key}>
+              <c.Ic x={x - 11} y={y - 31} size={22} color="#fff" strokeWidth={2} />
+              <text x={x} y={y + 6} textAnchor="middle" fill="#fff" fontSize="13" fontWeight="800">{c.name}</text>
+            </g>); })}
+        </svg>
+
+        {PM_CATS.map(c => (
+          <div key={c.key} style={{ ...pmBox(...c.box), ...cardStyle(c), padding: `${pmU(c.key === 'acc' ? 7 : 10)} ${pmU(12)}`, boxSizing: 'border-box', overflow: 'hidden' }}>
+            {head(c, true)}
+            <div style={{ marginTop: pmU(6), background: 'rgba(0,0,0,0.28)', borderRadius: pmU(10), padding: `${pmU(5)} ${pmU(10)}`, display: 'flex', flexDirection: 'column', gap: pmU(2) }}>
+              {c.lines.map(([l, v], i) => (
+                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: pmU(8), fontSize: pmU(c.lines.length > 2 ? 19 : 20), color: 'rgba(255,255,255,0.88)', lineHeight: 1.15 }}>
+                  <span>{l}{v && c.lines.length === 1 ? '：' : ''}</span>{v && <b style={{ color: gold, fontSize: pmU(c.lines.length > 2 ? 22 : 24), whiteSpace: 'nowrap' }}>{v}</b>}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        <div style={{ ...pmBox(18, 917, 987, 153), border: `${pmU(2)} solid rgba(251,191,36,0.55)`, borderRadius: pmU(26), background: 'linear-gradient(120deg, rgba(245,158,11,0.2), rgba(245,158,11,0.03))', boxSizing: 'border-box', display: 'flex', alignItems: 'center', padding: `0 ${pmU(18)}`, gap: pmU(16) }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: pmU(8), flexShrink: 0, paddingRight: pmU(12), borderRight: '1px solid rgba(255,255,255,0.15)', height: '70%' }}>
+            <ShieldCheck style={{ width: pmU(40), height: pmU(40), color: '#fcd34d' }} />
+            <div style={{ lineHeight: 1.15 }}><b style={{ display: 'block', fontSize: pmU(28), color: '#fde68a' }}>基礎額度</b><span style={{ fontSize: pmU(16), color: 'rgba(255,255,255,0.6)' }}>（建議保障）</span></div>
+          </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: `0 ${pmU(14)}` }}>
+            {PM_QUOTA.map((col, ci) => (
+              <div key={ci} style={{ display: 'flex', flexDirection: 'column', gap: pmU(5) }}>
+                {col.map(([l, v, cc]) => (
+                  <div key={l} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: pmU(4) }}>
+                    <span style={{ fontSize: pmU(17), lineHeight: 1.2, fontWeight: 700, color: 'rgba(255,255,255,0.9)', whiteSpace: 'nowrap' }}>{l}</span>
+                    <span style={{ fontSize: pmU(16), lineHeight: 1.25, fontWeight: 800, color: '#fcd34d', border: `${pmU(1.5)} solid ${cc}`, background: cc + '2a', borderRadius: 999, padding: `0 ${pmU(8)}`, whiteSpace: 'nowrap' }}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ ...pmBox(18, 1087, 987, 420), border: `${pmU(2)} solid rgba(56,189,248,0.3)`, borderRadius: pmU(26), background: 'rgba(14,50,90,0.25)', boxSizing: 'border-box' }} />
+        <div style={{ ...pmBox(44, 1098, 400, 40), display: 'flex', alignItems: 'center', gap: pmU(10) }}><FileText style={{ width: pmU(32), height: pmU(32), color: '#bae6fd' }} /><b style={{ fontSize: pmU(30), color: '#fff' }}>商品代碼規則</b></div>
+
+        <div style={{ ...pmBox(32, 1147, 256, 335), border: `${pmU(1.5)} solid rgba(255,255,255,0.18)`, borderRadius: pmU(20), background: 'rgba(0,0,0,0.3)', boxSizing: 'border-box', padding: pmU(14), overflow: 'hidden' }}>
+          <span style={{ display: 'inline-block', background: '#fcd34d', color: '#111', fontWeight: 800, fontSize: pmU(22), borderRadius: 999, padding: `${pmU(2)} ${pmU(16)}` }}>通則</span>
+          <div style={{ marginTop: pmU(10), display: 'flex', flexDirection: 'column', gap: pmU(14) }}>
+            {PM_GENERAL.map(([k, v]) => <div key={k} style={{ fontSize: pmU(20), color: 'rgba(255,255,255,0.9)', lineHeight: 1.2 }}><b style={{ color: '#fcd34d' }}>{k}</b>：{v}</div>)}
+          </div>
+        </div>
+
+        {PM_CATS.map(c => (
+          <div key={c.key} style={{ ...pmBox(...c.cbox), ...cardStyle(c), padding: `${pmU(8)} ${pmU(10)}`, boxSizing: 'border-box', overflow: 'hidden', borderRadius: pmU(18) }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: pmU(6), marginBottom: pmU(4) }}><c.Ic style={{ width: pmU(24), height: pmU(24), color: c.color }} /><b style={{ fontSize: pmU(21), lineHeight: 1.1, color: '#fff' }}>{c.ctitle}</b></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: pmU(2) }}>
+              {c.codes.map(([k, v]) => <div key={k} style={{ fontSize: pmU(c.codes.length > 4 ? 16.5 : 18), color: 'rgba(255,255,255,0.88)', lineHeight: 1.15, display: 'flex', gap: pmU(4) }}><b style={{ color: c.color === '#94a3b8' ? '#cbd5e1' : c.color, minWidth: pmU(k.length > 2 ? 40 : 18), flexShrink: 0 }}>{k}</b><span>：{v}</span></div>)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const ProductMapImage = () => {
+  const [failed, setFailed] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  if (failed) return <ProductMapView />;
+  return (
+    <>
+      <button type="button" onClick={() => setZoom(true)} className="block w-full max-w-[600px] mx-auto rounded-2xl overflow-hidden border border-cyan-400/20" aria-label="放大查看基礎保險規劃">
+        <img src="/product-map.webp" alt="基礎保險規劃：保險六大分類、基礎額度與商品代碼" onError={() => setFailed(true)} className="block w-full h-auto" />
+      </button>
+      <p className="text-center text-[11px] text-white/40 mt-1.5">點圖片可放大，雙指可縮放</p>
+      {zoom && (
+        <div className="fixed inset-0 z-[300] bg-black/95 overflow-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
+          <button type="button" onClick={() => setZoom(false)} className="fixed top-3 right-3 z-10 px-3 py-1.5 rounded-full bg-white/15 text-white text-sm font-bold">關閉</button>
+          <img src="/product-map.webp" alt="基礎保險規劃" className="block mx-auto" style={{ width: '220%', maxWidth: 'none', minWidth: '100%' }} />
+        </div>
+      )}
+    </>
+  );
+};
+
 const NewbieZone = ({ loggedInUser, onGo }) => {
   const readKey = `jf_newbie_read_${loggedInUser?.id || 'anon'}`;
   const [read, setRead] = useState(() => { try { return JSON.parse(localStorage.getItem(readKey) || '[]'); } catch (e) { return []; } });
@@ -9325,6 +9984,13 @@ const NewbieZone = ({ loggedInUser, onGo }) => {
     </div>
   );
   const matchTerms = (list) => { const k = q.trim().toLowerCase(); return k ? list.filter(t => (t.term + t.def).toLowerCase().includes(k)) : list; };
+
+  useEffect(() => {
+    if (view.name === 'cat' && view.key === '商品須知') {
+      const need = ['training-07-coverage', 'training-08-codes'].filter(i => !read.includes(i));
+      if (need.length) saveRead([...read, ...need]);
+    }
+  }, [view]);
 
   let body = null;
   if (view.name === 'home') {
@@ -9387,9 +10053,10 @@ const NewbieZone = ({ loggedInUser, onGo }) => {
     body = (
       <div className="space-y-4">
         <Back to={{ name: 'home' }} label="新人專區" />
-        <div><h2 className="text-xl font-bold text-white flex items-center gap-2">{g && <KbIcon name={g.icon} size={20} className="text-amber-300" />}{view.key}</h2><p className="text-[13px] text-white/55 mt-1">{g?.desc}</p></div>
+        {view.key === '商品須知' ? <ProductMapImage /> : <div><h2 className="text-xl font-bold text-white flex items-center gap-2">{g && <KbIcon name={g.icon} size={20} className="text-amber-300" />}{view.key}</h2><p className="text-[13px] text-white/55 mt-1">{g?.desc}</p></div>}
+        {view.key === '商品須知' && <p className="text-sm font-bold text-white/70 pt-1">延伸閱讀</p>}
         <div className="space-y-2.5">
-          {list.map(a => (
+          {list.filter(a => view.key !== '商品須知' || a.id === 'training-09-weighted').map(a => (
             <button key={a.id} onClick={() => go({ name: 'article', id: a.id })} className="w-full text-left flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5 hover:border-amber-400/40 transition">
               <span className={`mt-1 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${read.includes(a.id) ? 'bg-amber-400 border-amber-400 text-black' : 'border-white/30'}`}>{read.includes(a.id) && <Check size={12} strokeWidth={3} />}</span>
               <span className="min-w-0 flex-1"><b className="block text-[15px] text-white leading-snug">{kbShortTitle(a.title)}</b><span className="block text-[13px] text-white/55 mt-1 leading-relaxed">{a.summary}</span></span>
@@ -9490,6 +10157,27 @@ const NewbieZone = ({ loggedInUser, onGo }) => {
   );
 };
 
+const KB_TOPICS = [
+  { key: 'core', name: '工作核心', sub: '價值・三塊收入・目標管理', Ic: Target, color: '#f5b942' },
+  { key: 'ins', name: '保險專業', sub: '商品知識・保障規劃・觀念', Ic: ShieldCheck, color: '#4db2f5' },
+  { key: 'sales', name: '銷售流程', sub: '需求分析・提案・成交技巧', Ic: Handshake, color: '#a98bf5' },
+  { key: 'org', name: '組織發展', sub: '增員邀約・培育・團隊經營', Ic: Users, color: '#34d3a0' },
+  { key: 'ops', name: '業務經營', sub: '活動量・KYC/KYP・績效', Ic: BarChartIcon, color: '#eab13a' },
+  { key: 'rule', name: '法規制度', sub: '保險法規・內規・獎金制度', Ic: ScrollText, color: '#5b9cf0' },
+];
+const KB_TOPIC_BY_KEY = Object.fromEntries(KB_TOPICS.map(t => [t.key, t]));
+const KB_GROUP_TOPIC = { '工作主要目的': 'core', '行程安排': 'ops', '行程紀錄': 'ops', '銷售須知': 'sales', '商品須知': 'ins', '競賽須知': 'rule' };
+const KB_CAT_TOPIC = { '新人入門': 'core', '商品知識': 'ins', '銷售技巧': 'sales', '增員知識': 'org', '主管專區': 'org', '競賽與獎勵': 'rule', '獎金與制度': 'rule', '法規合規': 'rule', '行政與工具': 'ops' };
+const kbTopicOf = (a) => (a.category === '新人訓練' && KB_GROUP_TOPIC[a.group]) || KB_CAT_TOPIC[a.category] || 'core';
+const kbMins = (a) => (a && a.id === 'kb-circle') ? 2 : Math.min(15, Math.max(2, Math.ceil((((a && (a.blocksJson || a.content)) || '').length) / 350)));
+const kbDate = (a) => ((a && a.updatedAt) || '').slice(5, 10).replace('-', '/');
+const KB_FEATURED = ['training-01-purpose', 'kb-circle', 'training-10-contests'];
+const KB_EXTRA = [{
+  id: 'kb-circle', title: '保險是個圓：一次搞懂六大保障', category: '新人訓練', group: '商品須知', order: 0,
+  summary: '一張圖看懂保險六大分類、基礎額度與商品代碼',
+  content: '保險是個圓 六大分類 壽險 重大意外 重大疾病 長期照顧 意外醫療 疾病醫療 基礎額度 商品代碼規則',
+  blocksJson: JSON.stringify([{ t: 'mapimg' }]), managerOnly: false, isStatic: true, updatedAt: '2026-12-08T00:00:00.000Z'
+}];
 const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMode, onGo }) => {
   const [articles, setArticles] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -9524,9 +10212,10 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
       id: t.id, title: t.title, category: t.category, group: t.group, order: t.order, summary: t.summary || '',
       content: nbGuideToText(t), blocksJson: JSON.stringify(t.blocks), managerOnly: false, isStatic: true, updatedAt: '2026-12-08T00:00:00.000Z'
     }));
-    return [...articles.filter(a => !(a.category === '新人訓練' && String(a.id).startsWith('training-'))), ...builtin];
+    return [...articles.filter(a => !(a.category === '新人訓練' && String(a.id).startsWith('training-'))), ...builtin, ...KB_EXTRA];
   }, [articles]);
 
+  const baseList = useMemo(() => allArticles.filter(a => !a.managerOnly || isManager), [allArticles, isManager]);
   const visibleArticles = useMemo(() => {
     return allArticles.filter(a => {
       if (a.managerOnly && !isManager) return false;
@@ -9538,7 +10227,7 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
   const kbTree = useMemo(() => {
     const cats = [];
     KB_CATEGORIES.forEach(cat => {
-      const list = visibleArticles.filter(a => a.category === cat);
+      const list = baseList.filter(a => a.category === cat);
       if (!list.length) return;
       if (cat === '新人訓練') {
         const byOrder = (x, y) => (x.order || 0) - (y.order || 0);
@@ -9551,21 +10240,44 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
       }
     });
     const known = new Set(KB_CATEGORIES);
-    const others = visibleArticles.filter(a => !known.has(a.category));
+    const others = baseList.filter(a => !known.has(a.category));
     if (others.length) cats.push({ name: '其他', groups: [{ name: '', items: others }], count: others.length });
     return cats;
-  }, [visibleArticles]);
+  }, [baseList]);
   const kbFlat = useMemo(() => kbTree.flatMap(c => c.groups.flatMap(g => g.items)), [kbTree]);
-  const selected = useMemo(() => kbFlat.find(a => a.id === selectedId) || kbFlat[0] || null, [kbFlat, selectedId]);
+  const [view, setView] = useState('home');
+  const [topicKey, setTopicKey] = useState(null);
+  const uid = (loggedInUser && loggedInUser.id) || 'anon';
+  const lsRead = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const lsSave = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const [favs, setFavs] = useState(() => lsRead('jf_kb_fav_' + uid));
+  const [recent, setRecent] = useState(() => lsRead('jf_kb_recent_' + uid));
+  const toggleFav = (id) => setFavs(p => { const n = p.includes(id) ? p.filter(x => x !== id) : [id, ...p]; lsSave('jf_kb_fav_' + uid, n); return n; });
+  const sortArt = (x, y) => ((x.order ?? 999) - (y.order ?? 999)) || (y.updatedAt || '').localeCompare(x.updatedAt || '');
+  const topics = useMemo(() => KB_TOPICS.map(t => ({ ...t, items: baseList.filter(a => kbTopicOf(a) === t.key).sort(sortArt) })), [baseList]);
+  const byId = useMemo(() => Object.fromEntries(baseList.map(a => [a.id, a])), [baseList]);
+  const latest = useMemo(() => [...baseList].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || ((a.order ?? 999) - (b.order ?? 999))), [baseList]);
+  const featured = useMemo(() => KB_FEATURED.map(id => byId[id]).filter(Boolean), [byId]);
+  const favList = useMemo(() => favs.map(id => byId[id]).filter(Boolean), [favs, byId]);
+  const recentList = useMemo(() => recent.map(id => byId[id]).filter(Boolean), [recent, byId]);
+  const selected = useMemo(() => byId[selectedId] || null, [byId, selectedId]);
+  const selectedTopic = selected ? kbTopicOf(selected) : null;
+  const siblings = useMemo(() => (selectedTopic ? (topics.find(t => t.key === selectedTopic)?.items || []) : []), [topics, selectedTopic]);
+  const sibIdx = selected ? siblings.findIndex(a => a.id === selected.id) : -1;
+  const goTop = () => { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {} };
+  const openArticle = (id) => { setSelectedId(id); setView('read'); setSearch(''); setRecent(p => { const n = [id, ...p.filter(x => x !== id)].slice(0, 15); lsSave('jf_kb_recent_' + uid, n); return n; }); goTop(); };
+  const openTopic = (k) => { setTopicKey(k); setView('topic'); setSearch(''); goTop(); };
+  const artRow = (a) => { const t = KB_TOPIC_BY_KEY[kbTopicOf(a)]; return (
+    <div key={a.id} onClick={() => openArticle(a.id)} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] px-3.5 py-3 transition cursor-pointer">
+      <span className="w-10 h-10 rounded-xl grid place-items-center shrink-0" style={{ background: t.color + '26', color: t.color }}><t.Ic size={19} /></span>
+      <div className="min-w-0 flex-1"><p className="text-sm font-bold text-white leading-snug">{kbShortTitle(a.title)}</p><p className="text-[11px] text-white/45 mt-0.5">{t.name} · {kbMins(a)} 分鐘閱讀 · {kbDate(a)}</p></div>
+      <button onClick={e => { e.stopPropagation(); toggleFav(a.id); }} aria-label="收藏" className="p-1"><Bookmark size={18} className={favs.includes(a.id) ? 'fill-amber-300 text-amber-300' : 'text-white/40'} /></button>
+    </div>
+  ); };
   const selectedBlocks = useMemo(() => {
     if (!selected || !selected.blocksJson) return null;
     try { const v = JSON.parse(selected.blocksJson); return Array.isArray(v) ? v : null; } catch (e) { return null; }
   }, [selected]);
-  const selectedIdx = selected ? kbFlat.findIndex(a => a.id === selected.id) : -1;
-  const pickArticle = (id) => {
-    setSelectedId(id); setNavOpen(false);
-    setTimeout(() => { try { readerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 30);
-  };
 
   const openAdd = () => { setForm(emptyForm); setIsAdding(true); };
   const openEdit = (a) => { setEditingArticle(a); setForm({ title: a.title, category: a.category, content: a.content, managerOnly: !!a.managerOnly }); };
@@ -9644,12 +10356,11 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 animate-fade-in pb-12">
+    <div className="max-w-6xl mx-auto space-y-4 animate-fade-in pb-12">
       <ConfirmModal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDeleteConfirm} title="刪除文章" message="確定要刪除這篇知識庫文章嗎？" />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="hidden md:block text-2xl sm:text-3xl font-bold text-gray-900">知識庫</h2>
           <p className="text-xs sm:text-sm text-gray-400 md:mt-1">共 {allArticles.length} 篇文章</p>
           <div className="mt-3">{kbTabs}</div>
         </div>
@@ -9664,63 +10375,141 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
       </div>
       {importMsg && <p className="text-xs font-bold text-amber-600">{importMsg}</p>}
 
-      <div className="rounded-2xl border border-white/10 bg-[#0b1220] text-white overflow-hidden md:flex md:min-h-[32rem]">
-        {/* 手機：目錄開關 */}
-        <button onClick={() => setNavOpen(o => !o)} className="md:hidden w-full flex items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-white border-b border-white/10 bg-white/[0.04]">
-          <span className="truncate">{selected ? kbShortTitle(selected.title) : '目錄'}</span>
-          <span className="flex items-center gap-1 text-xs text-white/50 shrink-0">目錄 <ChevronDown size={14} className={`transition ${navOpen ? 'rotate-180' : ''}`} /></span>
-        </button>
-
-        {/* 左側目錄 */}
-        <aside className={`${navOpen ? 'block' : 'hidden'} md:block md:w-72 md:shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-black/20`}>
-          <div className="p-3">
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
-              <input type="text" placeholder="搜尋標題或內容..." value={search} onChange={e => setSearch(e.target.value)} className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white/[0.06] border border-white/10 text-sm text-white placeholder-white/35 outline-none focus:border-amber-300/60" />
-            </div>
-          </div>
-          <nav className="px-2 pb-3 space-y-1 md:max-h-[calc(100vh-14rem)] overflow-y-auto">
-            {kbTree.map(c => {
-              const open = !!search || !collapsed[c.name];
-              return (
-                <div key={c.name}>
-                  <button onClick={() => setCollapsed(p => ({ ...p, [c.name]: !p[c.name] }))} className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-sm font-bold text-white hover:bg-white/[0.06] transition">
-                    <span className="flex items-center gap-2 min-w-0"><GraduationCap size={14} className="text-amber-300 shrink-0" /><span className="truncate">{c.name}</span></span>
-                    <span className="flex items-center gap-1.5 shrink-0 text-[11px] font-normal text-white/40">{c.count}<ChevronDown size={14} className={`transition ${open ? '' : '-rotate-90'}`} /></span>
-                  </button>
-                  {open && c.groups.map(g => (
-                    <div key={g.name} className="mt-0.5">
-                      {g.name && <p className="px-3 pt-2 pb-1 text-[11px] font-bold tracking-wider text-white/40">{g.name}</p>}
-                      {g.items.map(a => {
-                        const active = selected && selected.id === a.id;
-                        return (
-                          <button key={a.id} onClick={() => pickArticle(a.id)} className={`w-full text-left flex items-start gap-2 pl-4 pr-2.5 py-2 rounded-lg text-[13px] leading-snug transition ${active ? 'bg-amber-400/15 text-amber-200 font-bold' : 'text-white/65 hover:bg-white/[0.06] hover:text-white'}`}>
-                            <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${active ? 'bg-amber-300' : 'bg-white/25'}`} />
-                            <span className="min-w-0">{kbShortTitle(a.title)}{a.managerOnly && <span className="ml-1.5 text-[10px] text-amber-300/80">主管</span>}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-            {loaded && kbTree.length === 0 && (
-              <p className="px-3 py-8 text-center text-xs text-white/40">{allArticles.length === 0 ? '還沒有任何文章' : '沒有符合條件的文章'}</p>
-            )}
-          </nav>
+      <div className="rounded-2xl border border-white/10 bg-[#0b1220] text-white overflow-hidden md:flex md:min-h-[34rem]">
+        {/* 左側：知識庫導覽（電腦版） */}
+        <aside className="hidden md:flex md:flex-col md:w-60 md:shrink-0 border-r border-white/10 bg-black/20 p-3 gap-1">
+          <div className="flex items-center gap-2 px-2 pt-2 pb-3"><BookOpen size={22} className="text-amber-300" /><b className="text-lg text-white">知識庫</b></div>
+          <button onClick={() => { setView('home'); setSearch(''); }} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition ${view === 'home' ? 'bg-amber-400/15 text-amber-200 border border-amber-400/40' : 'text-white/80 hover:bg-white/[0.06] border border-transparent'}`}><KbHomeIcon size={16} />知識庫首頁</button>
+          <p className="flex items-center gap-2 px-3 pt-4 pb-1 text-sm font-bold text-white"><LayoutGrid size={15} className="text-white/70" />主題分類</p>
+          {topics.filter(t => t.items.length > 0).map(t => {
+            const on = (view === 'topic' && topicKey === t.key) || (view === 'read' && selectedTopic === t.key);
+            return (
+              <button key={t.key} onClick={() => openTopic(t.key)} className={`flex items-center justify-between gap-2 pl-8 pr-3 py-2 rounded-lg text-[13px] transition ${on ? 'bg-white/10 text-white font-bold' : 'text-white/70 hover:bg-white/[0.06]'}`}>
+                <span className="flex items-center gap-2 min-w-0"><span className="w-1.5 h-1.5 rotate-45 shrink-0" style={{ background: t.color }} /><span className="truncate">{t.name}</span></span>
+                <span className="text-[11px] text-white/35">{t.items.length}</span>
+              </button>
+            );
+          })}
+          <div className="my-2 border-t border-white/10" />
+          <button onClick={() => { setView('fav'); setSearch(''); }} className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm transition ${view === 'fav' ? 'bg-white/10 text-white font-bold' : 'text-white/80 hover:bg-white/[0.06]'}`}><span className="flex items-center gap-2.5"><Star size={16} />我的收藏</span><span className="text-[11px] text-white/35">{favList.length}</span></button>
+          <button onClick={() => { setView('recent'); setSearch(''); }} className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm transition ${view === 'recent' ? 'bg-white/10 text-white font-bold' : 'text-white/80 hover:bg-white/[0.06]'}`}><span className="flex items-center gap-2.5"><Clock size={16} />最近瀏覽</span><span className="text-[11px] text-white/35">{recentList.length}</span></button>
         </aside>
 
-        {/* 右側閱讀區 */}
-        <main ref={readerRef} className="flex-1 min-w-0 p-4 sm:p-7 scroll-mt-4">
-          {!selected ? (
-            <div className="py-20 text-center text-sm text-white/40">
-              {allArticles.length === 0 ? '還沒有任何文章，點右上角「新增文章」開始建立' : '請從左側目錄選擇文章'}
+        <main ref={readerRef} className="flex-1 min-w-0 p-3 sm:p-5 md:p-6 scroll-mt-4">
+          {view !== 'home' && (
+            <button onClick={() => { if (view === 'read' && selected) { setTopicKey(selectedTopic); setView('topic'); } else setView('home'); }} className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-white/60 hover:text-white"><ChevronLeft size={14} />{view === 'read' ? '返回' : '知識庫首頁'}</button>
+          )}
+
+          {view === 'home' && !search.trim() && (
+            <div className="space-y-5">
+              <div className="relative rounded-3xl overflow-hidden border border-white/10 min-h-[150px] md:min-h-[210px]" style={{ background: 'radial-gradient(60% 90% at 85% 70%, rgba(245,158,66,0.55), rgba(11,36,71,0) 70%), linear-gradient(120deg, #0a1f3f 0%, #12325d 60%, #1b3b66 100%)' }}>
+                <img src="/kb/hero.webp" alt="" onError={e => { e.currentTarget.style.display = 'none'; }} className="absolute right-0 top-0 h-full w-[68%] md:w-[58%] object-cover object-center" style={{ WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 38%)', maskImage: 'linear-gradient(90deg, transparent 0%, #000 38%)' }} />
+                                <div className="relative px-5 py-5 md:px-8 md:py-7 max-w-[66%] md:max-w-[62%]">
+                  <h2 className="text-[34px] md:text-5xl font-extrabold text-white leading-tight tracking-wide">知識庫</h2>
+                  <p className="mt-1.5 text-[11px] md:text-base text-white/85 leading-snug">業務知識・保險專業・銷售經營・組織發展<span className="hidden md:inline">　|　一站式學習中心</span></p>
+                  <span className="md:hidden mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-black/25 px-3 py-1 text-[12px] font-bold text-amber-200"><BookOpen size={13} />一站式學習中心</span>
+                  <div className="hidden md:flex mt-5 items-center gap-3 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5">
+                    <Search size={18} className="text-white/70" />
+                    <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜尋文章、主題或關鍵字..." className="flex-1 bg-transparent text-sm text-white placeholder:text-white/55 outline-none" />
+                  </div>
+                </div>
+              </div>
+              <div className="md:hidden flex items-center gap-3 rounded-2xl border border-white/20 bg-white/[0.07] px-4 py-3">
+                <Search size={18} className="text-white/70" />
+                <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜尋文章、主題或關鍵字..." className="flex-1 bg-transparent text-sm text-white placeholder:text-white/55 outline-none" />
+              </div>
+
+              <section>
+                <div className="flex items-center gap-2 mb-3"><LayoutGrid size={20} className="text-amber-300" /><h3 className="text-lg md:text-xl font-extrabold text-white">主題分類</h3><span className="text-[11px] md:text-xs text-white/55 border-l border-white/20 pl-2">依你想學的主題，快速找到相關內容</span></div>
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 md:gap-3">
+                  {topics.filter(t => t.items.length > 0).map(t => (
+                    <button key={t.key} onClick={() => openTopic(t.key)} className="group flex items-center gap-2.5 md:gap-3.5 rounded-2xl px-3 md:px-4 py-3 md:py-4 text-left transition hover:brightness-110" style={{ background: `linear-gradient(120deg, ${t.color}59, ${t.color}14)`, border: `1px solid ${t.color}99`, boxShadow: `0 0 18px ${t.color}1f` }}>
+                      <t.Ic className="shrink-0 w-8 h-8 md:w-11 md:h-11" style={{ color: t.color }} strokeWidth={1.8} />
+                      <span className="min-w-0 flex-1"><b className="block text-[15px] md:text-xl font-extrabold text-white leading-tight">{t.name}</b><span className="block mt-0.5 text-[10.5px] md:text-sm text-white/75 leading-snug">{t.sub}</span></span>
+                      <ChevronRight size={18} className="shrink-0 text-white/80" />
+                    </button>
+                  ))}
+                </div>
+                <div className="md:hidden grid grid-cols-2 gap-2.5 mt-2.5">
+                  <button onClick={() => setView('fav')} className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] py-2 text-xs font-bold text-white/80"><Star size={14} />我的收藏 {favList.length}</button>
+                  <button onClick={() => setView('recent')} className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] py-2 text-xs font-bold text-white/80"><Clock size={14} />最近瀏覽 {recentList.length}</button>
+                </div>
+              </section>
+
+              <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-5 space-y-5 lg:space-y-0">
+                <section>
+                  <div className="flex items-center gap-2 mb-3">
+                    <Flame size={20} className="text-orange-400" /><h3 className="text-lg md:text-xl font-extrabold text-white">精選內容</h3><span className="text-[11px] md:text-xs text-white/55 border-l border-white/20 pl-2">新人必看，重點推薦</span>
+                    <button onClick={() => setView('all')} className="ml-auto inline-flex items-center gap-0.5 text-xs font-bold text-white/80">查看更多<ChevronRight size={14} /></button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 md:gap-3">
+                    {featured.map((a, i) => { const t = KB_TOPIC_BY_KEY[kbTopicOf(a)]; return (
+                      <div key={a.id} onClick={() => openArticle(a.id)} className="cursor-pointer rounded-2xl border border-white/12 overflow-hidden bg-white/[0.05] hover:bg-white/[0.09] transition flex flex-col">
+                        <div className="relative h-[84px] sm:h-[110px] md:h-[120px]" style={{ background: `linear-gradient(160deg, ${t.color}66, #0b1a33)` }}>
+                          <img src={`/kb/feat-${KB_FEATURED.indexOf(a.id) + 1}.webp`} alt="" onError={e => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 w-full h-full object-cover" />
+                          <span className="absolute -bottom-2.5 left-2 rounded-full px-2 py-0.5 text-[10px] md:text-xs font-bold text-white" style={{ background: '#0b1a33', border: `1px solid ${t.color}` }}>{t.name}</span>
+                        </div>
+                        <div className="p-2.5 md:p-3 pt-4 flex flex-col flex-1">
+                          <p className="text-[12px] md:text-[14px] font-extrabold text-white leading-snug" style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{kbShortTitle(a.title)}</p>
+                          <div className="mt-auto pt-2 flex items-center justify-between text-[10.5px] md:text-xs text-white/60">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap"><BookOpen size={12} />{kbMins(a)} 分鐘<span className="hidden sm:inline">閱讀</span></span>
+                            <button onClick={e => { e.stopPropagation(); toggleFav(a.id); }} aria-label="收藏"><Bookmark size={16} className={favs.includes(a.id) ? 'fill-amber-300 text-amber-300' : 'text-white/70'} /></button>
+                          </div>
+                        </div>
+                      </div>
+                    ); })}
+                  </div>
+                </section>
+                <section className="rounded-2xl border border-white/12 bg-white/[0.04] p-3.5 md:p-4">
+                  <div className="flex items-center gap-2 mb-2"><Clock size={20} className="text-amber-300" /><h3 className="text-lg font-extrabold text-white">最新更新</h3><button onClick={() => setView('all')} className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-bold text-white/70">查看全部<ChevronRight size={13} /></button></div>
+                  <div className="divide-y divide-white/10">
+                    {latest.slice(0, 3).map(a => { const t = KB_TOPIC_BY_KEY[kbTopicOf(a)]; return (
+                      <div key={a.id} onClick={() => openArticle(a.id)} className="flex items-start gap-3 py-2.5 cursor-pointer hover:bg-white/[0.04] rounded-lg">
+                        <FileText size={22} className="shrink-0 mt-0.5 text-white/75" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] md:text-sm font-bold text-white leading-snug">{kbShortTitle(a.title)}</p>
+                          <div className="mt-1 flex items-center justify-between"><span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold" style={{ color: t.color, border: `1px solid ${t.color}88`, background: `${t.color}1f` }}>{t.name}</span><span className="text-[11px] text-white/50 tabular-nums">{kbDate(a)}</span></div>
+                        </div>
+                      </div>
+                    ); })}
+                  </div>
+                </section>
+              </div>
             </div>
+          )}
+
+          {(view === 'topic' || view === 'fav' || view === 'recent' || view === 'all' || (view === 'home' && search.trim())) && (() => {
+            const t = view === 'topic' ? KB_TOPIC_BY_KEY[topicKey] : null;
+            const list = view === 'home' ? visibleArticles : view === 'topic' ? (topics.find(x => x.key === topicKey)?.items || []) : view === 'fav' ? favList : view === 'recent' ? recentList : latest;
+            const title = view === 'home' ? `搜尋「${search.trim()}」` : view === 'topic' ? t.name : view === 'fav' ? '我的收藏' : view === 'recent' ? '最近瀏覽' : '全部文章';
+            return (
+              <div className="space-y-3">
+                {view === 'home' && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/[0.07] px-4 py-3">
+                    <Search size={18} className="text-white/70" />
+                    <input type="text" autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="搜尋文章、主題或關鍵字..." className="flex-1 bg-transparent text-sm text-white placeholder:text-white/55 outline-none" />
+                    <button onClick={() => setSearch('')} className="text-white/60"><X size={16} /></button>
+                  </div>
+                )}
+                <div className="flex items-center gap-3">
+                  {t && <t.Ic size={30} style={{ color: t.color }} />}
+                  <div><h3 className="text-xl md:text-2xl font-extrabold text-white">{title}</h3>{t && <p className="text-xs text-white/55 mt-0.5">{t.sub}</p>}</div>
+                  <span className="ml-auto text-xs text-white/40">{list.length} 篇</span>
+                </div>
+                {list.length === 0 ? (
+                  <p className="py-16 text-center text-sm text-white/40">{view === 'fav' ? '還沒有收藏，點文章旁的書籤就會加進來' : view === 'recent' ? '還沒有瀏覽紀錄' : '沒有符合的文章'}</p>
+                ) : <div className="space-y-2">{list.map(a => artRow(a))}</div>}
+              </div>
+            );
+          })()}
+
+          {view === 'read' && (!selected ? (
+            <div className="py-20 text-center text-sm text-white/40">找不到這篇文章</div>
           ) : (
             <article className="max-w-4xl">
               <div className="flex items-center flex-wrap gap-1 text-xs text-white/40">
-                <span>知識庫</span><ChevronRight size={12} /><span>{selected.category}</span>
+                <button onClick={() => setView('home')} className="hover:text-white">知識庫</button><ChevronRight size={12} />
+                <button onClick={() => openTopic(selectedTopic)} className="hover:text-white">{KB_TOPIC_BY_KEY[selectedTopic].name}</button>
                 {selected.group && <><ChevronRight size={12} /><span>{selected.group}</span></>}
               </div>
               {selected.category === '新人訓練' && onGo && (
@@ -9733,9 +10522,12 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
                 {selected.group && <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/70 text-[11px] font-bold">{selected.group}</span>}
                 {selected.managerOnly && <span className="px-2.5 py-0.5 rounded-full bg-violet-400/20 text-violet-300 text-[11px] font-bold">主管專區</span>}
               </div>
-              <h3 className="mt-3 text-2xl sm:text-3xl font-bold text-white leading-tight">{kbShortTitle(selected.title)}</h3>
+              <div className="mt-3 flex items-start gap-3">
+                <h3 className="flex-1 text-2xl sm:text-3xl font-bold text-white leading-tight">{kbShortTitle(selected.title)}</h3>
+                <button onClick={() => toggleFav(selected.id)} aria-label="收藏" className="shrink-0 mt-1 p-2 rounded-xl bg-white/[0.07]"><Bookmark size={20} className={favs.includes(selected.id) ? 'fill-amber-300 text-amber-300' : 'text-white/70'} /></button>
+              </div>
               {selected.summary && <p className="mt-2 text-sm text-white/55 leading-relaxed">{selected.summary}</p>}
-              <p className="mt-2 text-xs text-white/35">{selected.authorName} · 更新於 {(selected.updatedAt || '').slice(0, 10)}</p>
+              <p className="mt-2 text-xs text-white/35">{selected.authorName ? selected.authorName + ' · ' : ''}約 {kbMins(selected)} 分鐘閱讀 · 更新於 {(selected.updatedAt || '').slice(0, 10)}</p>
 
               <div className="mt-5">
                 {selectedBlocks ? (
@@ -9751,12 +10543,12 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
                   {isManager && !selected.isStatic && <button onClick={() => setDeleteTarget(selected.id)} className="flex items-center gap-1.5 text-red-400 hover:text-red-300 text-sm font-bold"><Trash2 size={14} /> 刪除</button>}
                 </div>
                 <div className="flex gap-2">
-                  <button disabled={selectedIdx <= 0} onClick={() => pickArticle(kbFlat[selectedIdx - 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed"><ChevronLeft size={14} /> 上一篇</button>
-                  <button disabled={selectedIdx < 0 || selectedIdx >= kbFlat.length - 1} onClick={() => pickArticle(kbFlat[selectedIdx + 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed">下一篇 <ChevronRight size={14} /></button>
+                  <button disabled={sibIdx <= 0} onClick={() => openArticle(siblings[sibIdx - 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed"><ChevronLeft size={14} /> 上一篇</button>
+                  <button disabled={sibIdx < 0 || sibIdx >= siblings.length - 1} onClick={() => openArticle(siblings[sibIdx + 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed">下一篇 <ChevronRight size={14} /></button>
                 </div>
               </div>
             </article>
-          )}
+          ))}
         </main>
       </div>
 
@@ -18207,7 +18999,7 @@ const App = () => {
   }, [allTeam]);
 
   useEffect(() => {
-    if (recruits.length === 0) return;
+    if (recruits.length === 0 || !teamLoaded) return;
 
     const promoteEligibleRecruits = async () => {
       const today = getTodayDate();
@@ -18221,6 +19013,13 @@ const App = () => {
       const batch = writeBatch(db);
       
       eligible.forEach(r => {
+         const acct = allTeam.find(t => t.status !== 'resigned' && String(t.name || '').trim() === String(r.name || '').trim());
+         if (acct) {
+           // 已經先開通過帳號（職前）：到登錄日就正式轉正，不重複建帳號
+           if (acct.preboarding) batch.update(doc(db, 'user', acct.id), { preboarding: false });
+           batch.update(doc(db, 'temp_user', r.id), { isPromoted: true });
+           return;
+         }
          const newUserRef = doc(collection(db, 'user'));
          batch.set(newUserRef, {
             name: r.name,
@@ -18244,7 +19043,7 @@ const App = () => {
     };
     
     promoteEligibleRecruits();
-  }, [recruits]);
+  }, [recruits, allTeam, teamLoaded]);
 
   useEffect(() => {
     if (!user) return;
@@ -18313,7 +19112,8 @@ const App = () => {
           status: data.status || '',
           resignedDate: data.resignedDate || '',
           successorId: data.successorId || '',
-          preboarding: !!data.preboarding
+          preboarding: !!data.preboarding,
+          mdrt: !!data.mdrt
         };
       });
       const sortedTeam = adaptedTeam.sort((a,b)=>a.id.localeCompare(b.id));
@@ -18360,7 +19160,10 @@ const App = () => {
       return { ...r, agentName: agent ? agent.name : '未知成員' };
     });
   }, [records, team, allTeam]);
-  const recruitsEff = useMemo(() => recruits.map(r => {
+  const recruitsEff = useMemo(() => recruits.map(r0 => {
+    // 職前帳號（成員管理勾選「職前」）：已開通登入，但還沒正式入職，不算已轉正、也不算登錄
+    const acct = allTeam.find(t => t.status !== 'resigned' && String(t.name || '').trim() === String(r0.name || '').trim());
+    const r = acct ? { ...r0, acctId: acct.id, acctPre: !!acct.preboarding, isPromoted: r0.isPromoted && !acct.preboarding } : r0;
     const rec = allTeam.find(t => String(t.id) === String(r.recruiterId));
     if (rec && rec.status === 'resigned') { const to = resolveSuccessorId(rec.id, allTeam); if (to) return { ...r, recruiterId: to, origRecruiterId: r.recruiterId }; }
     return r;
@@ -18498,8 +19301,8 @@ const App = () => {
         {activeTab === 'dashboard' && <Dashboard team={team} records={enrichedRecords} season={season} setSeason={setSeason} rankTargets={rankTargets} doubleAwardTargets={doubleAwardTargets} loggedInUser={loggedInUser} onSearch={() => setShowGlobalSearch(true)} />}
         {activeTab === 'activity' && <ActivityDashboard team={team} activities={activities} records={enrichedRecords} user={user} season={season} loggedInUser={loggedInUser} onSearch={() => setShowGlobalSearch(true)} />}
         {activeTab === 'entry' && <SalesEntry team={team} records={enrichedRecords} setRecords={setRecords} user={user} loggedInUser={loggedInUser} onSearch={() => setShowGlobalSearch(true)} />}
-        {activeTab === 'team' && <OrgChart team={team} allTeam={allTeam} recruits={recruits} records={records} activities={activities} />}
-        {activeTab === 'recruitment' && <RecruitmentDashboard recruits={recruits} team={team} user={user} />}
+        {activeTab === 'team' && <OrgChart team={team} allTeam={allTeam} recruits={recruits} records={records} activities={activities} onDetail={() => setActiveTab('warroom')} />}
+        {activeTab === 'recruitment' && <RecruitmentDashboard recruits={recruitsEff} team={team} user={user} />}
         {activeTab === 'interviews' && isTeamScheduleViewer && <InterviewTrackerPage loggedInUser={loggedInUser} />}
         {(activeTab === 'wiki' || activeTab === 'guide') && <KnowledgeBase key={activeTab} onGo={setActiveTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} />}
         {activeTab === 'newbie' && <NewbieZone loggedInUser={loggedInUser} />}
