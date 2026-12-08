@@ -5,6 +5,8 @@ import {
   Users, 
   FileText, 
   BookOpen, 
+  ArrowRight,
+  Check,
   TrendingUp, 
   Plus, 
   Trash2,
@@ -66,6 +68,7 @@ import {
   Heart,
   Image as ImageIcon
 } from 'lucide-react';
+import { TRAINING_GUIDES as NB_GUIDES, TRAINING_GROUPS as NB_GROUPS, GLOSSARY as NB_GLOSSARY, guideToText as nbGuideToText } from './trainingGuide.js';
 import { 
   BarChart,
   Bar,
@@ -401,6 +404,7 @@ const PRODUCT_MAPPING = {
   'long_20':    { label: '期繳 20年 (300%)', rate: 3.0, isAH: false, commissionRate: 0.40 },
   'long_10':    { label: '期繳 10年 (200%)', rate: 2.0, isAH: false, commissionRate: 0.25 },
   'long_6':     { label: '期繳 6年 (100%)', rate: 1.0, isAH: false, commissionRate: 0 },
+  'long_3':     { label: '期繳 3年 (30%)', rate: 0.3, isAH: false, commissionRate: 0 },
   'long_2':     { label: '期繳 2年 (20%)', rate: 0.2, isAH: false, commissionRate: 0 },
   'one_off':    { label: '躉繳 (5%)', rate: 0.05, isAH: false, commissionRate: 0.035 },
 };
@@ -2653,7 +2657,7 @@ const OrgChart = ({ team, allTeam, recruits, records, activities }) => <OrgChart
 const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
   const [editMember, setEditMember] = useState(null);
   const [deleteInfo, setDeleteInfo] = useState(null);
-  const [newMember, setNewMember] = useState({ name: '', role: '業務代表', parentId: '', type: '正式人員' });
+  const [newMember, setNewMember] = useState({ name: '', role: '業務代表', parentId: '', type: '正式人員', preboarding: false });
   const [loading, setLoading] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [resetting, setResetting] = useState(false);
@@ -2666,7 +2670,8 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
           name: editMember.name,
           position: editMember.role,
           parentId: editMember.parentId || 0,
-          promotionDates: editMember.promotionDates || {}
+          promotionDates: editMember.promotionDates || {},
+          preboarding: !!editMember.preboarding
        });
        setEditMember(null);
      } catch(e) { console.error(e); }
@@ -2707,6 +2712,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
            position: newMember.role,
            parentId: newMember.parentId || 0,
            role: 'member',
+           ...(newMember.preboarding ? { preboarding: true } : {}),
            created_at: new Date().toISOString()
         });
       } else {
@@ -2717,7 +2723,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
            created_at: new Date().toISOString()
         });
       }
-      setNewMember({ name: '', role: '業務代表', parentId: '', type: '正式人員' });
+      setNewMember({ name: '', role: '業務代表', parentId: '', type: '正式人員', preboarding: false });
     } catch(e) { console.error(e); } finally { setLoading(false); }
   };
 
@@ -2828,6 +2834,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
                  <Avatar name={member.name} size={48} className="mx-auto mb-3" />
                  <h4 className="font-bold text-white">{member.name}</h4>
                  <p className="text-xs text-indigo-200 bg-indigo-500/20 px-2 py-0.5 rounded-full inline-block mt-2 font-medium">{member.role}</p>
+                 {member.preboarding && <p className="text-[10px] font-bold text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full inline-block mt-1 ml-1">職前</p>}
                  <button onClick={(e) => { e.stopPropagation(); openResign(member); }} title="標記離職（業績與增員併入承接主管）" className="absolute top-2 right-2 text-[10px] font-bold text-white/40 hover:text-amber-300 opacity-0 group-hover:opacity-100 transition">離職</button>
                </div>
                {renderTree(member.id, depth + 1)}
@@ -2948,6 +2955,9 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
              {team.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
            </select>
         </div>
+        {newMember.type === '正式人員' && (
+          <label className="flex items-center gap-2 text-xs font-bold text-white/70 h-[40px] cursor-pointer"><input type="checkbox" checked={!!newMember.preboarding} onChange={e => setNewMember({...newMember, preboarding: e.target.checked})}/>職前（不計入業績與活動量統計）</label>
+        )}
         <button disabled={loading} onClick={handleAdd} className="bg-gradient-to-r from-blue-500 to-indigo-500 text-white px-5 py-2 rounded-xl font-bold shadow-lg shadow-blue-500/25 transition h-[40px] flex items-center gap-2">
           {loading ? <Loader2 className="animate-spin"/> : <><Plus size={16} /> 新增</>}
         </button>
@@ -2968,8 +2978,8 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
           </div>
           <p className="text-[11px] text-white/45 mb-2">成員</p>
           <div className="space-y-1">
-            {team.map(m => (
-              <button key={m.id} type="button" onClick={() => setEditMember(m)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-white/[0.07] text-left"><Avatar name={m.name} size={26} /><span className="flex-1 text-[13px] font-semibold truncate">{m.name}</span><span className="text-[10px] text-white/40 truncate max-w-[80px]">{m.role}</span></button>
+            {allTeam.filter(m => m.status !== 'resigned').map(m => (
+              <button key={m.id} type="button" onClick={() => setEditMember(m)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-white/[0.07] text-left"><Avatar name={m.name} size={26} /><span className="flex-1 text-[13px] font-semibold truncate">{m.name}</span><span className="text-[10px] text-white/40 truncate max-w-[80px]">{m.preboarding ? '職前' : m.role}</span></button>
             ))}
           </div>
         </div>
@@ -2990,6 +3000,7 @@ const OrgChartManage = ({ team, allTeam, recruits, records, activities }) => {
                <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
                   <div className="space-y-3 pb-4 border-b border-gray-100">
                     <h4 className="text-sm font-bold text-gray-800">基本資料</h4>
+                    <label className="flex items-center gap-2 text-sm font-bold text-gray-700 cursor-pointer"><input type="checkbox" checked={!!editMember.preboarding} onChange={e => setEditMember({...editMember, preboarding: e.target.checked})}/>職前（不計入業績與活動量統計；入職時取消勾選）</label>
                     <div>
                       <label className="text-xs font-bold text-gray-500 block mb-1">姓名</label>
                       <input type="text" className="w-full p-2 border border-gray-200 rounded-lg" value={editMember.name} onChange={e => setEditMember({...editMember, name: e.target.value})}/>
@@ -8327,423 +8338,6 @@ const InterviewTrackerPage = ({ loggedInUser }) => {
   );
 };
 
-// --- 增員活動（只有吳政翰看得到）：活動參與總表／分活動來賓／準增員追蹤 ---
-// 資料：recruit_events（每場活動：各主管出席狀況＋帶來的來賓）、recruit_prospects（準增員手動新增與手動打勾）
-// 主管名單＝尚豐主任以上；人員異動時改這裡即可 [姓名, 職級, 所屬區]
-const RE_MANAGERS = [
-  ['吳啟恩', '處經理', '處經理直轄'], ['許富智', '主任', '處經理直轄'], ['盧姵羽', '主任', '處經理直轄'],
-  ['吳啟宗', '區經理', '吳啟宗區'], ['葉怡雯', '主任', '吳啟宗區'], ['吳秀枝', '主任', '吳啟宗區'],
-  ['鄭逸斯', '區經理', '鄭逸斯區'], ['黃士哲', '襄理', '鄭逸斯區'], ['謝百惠', '主任', '鄭逸斯區'], ['楊雅婷', '主任', '鄭逸斯區'],
-  ['詹佳諺', '區經理', '詹佳諺區'], ['王富民', '主任', '詹佳諺區'],
-  ['陳柏君', '區經理', '陳柏君區'], ['黃婉婷', '主任', '陳柏君區'],
-  ['林立忠', '襄理', '林立忠區'],
-  ['吳政翰', '區經理', '吳政翰區'], ['莊唯妮', '主任', '吳政翰區'], ['陳鈺雯', '主任', '吳政翰區'], ['李冠葒', '主任', '吳政翰區'],
-  ['李青釗', '區經理', '李青釗區'], ['李子涵', '襄理', '李青釗區'], ['洪偉豪', '主任', '李青釗區'], ['黃小娥', '主任', '李青釗區'],
-];
-// 業務代表 [姓名, 職級, 所屬區]
-const RE_REPS = [
-  ['張美惠', '業務代表', '處經理直轄'], ['吳家瑩', '業務代表', '處經理直轄'], ['葉宏信', '業務代表', '處經理直轄'], ['陳昱廷', '業務代表', '處經理直轄'],
-  ['李麗子', '業務代表', '吳啟宗區'], ['葉秀琴', '業務代表', '吳啟宗區'],
-  ['陳玉欣', '業務代表', '鄭逸斯區'], ['葉銘岳', '業務代表', '鄭逸斯區'], ['林雅惠', '業務代表', '鄭逸斯區'], ['商建東', '業務代表', '鄭逸斯區'], ['郭雅琦', '業務代表', '鄭逸斯區'], ['方琬婷', '業務代表', '鄭逸斯區'],
-  ['陳欣儀', '業務代表', '詹佳諺區'],
-  ['曾家宜', '業務代表', '陳柏君區'], ['張維哲', '業務代表', '陳柏君區'],
-  ['林子瑜', '業務代表', '林立忠區'],
-  ['陳怡秀', '業務代表', '吳政翰區'], ['尤咨穎', '業務代表', '吳政翰區'], ['楊雅涵', '業務代表', '吳政翰區'], ['蘇暐翔', '業務代表', '吳政翰區'],
-  ['陳宜儒', '業務代表', '李青釗區'], ['林美妙', '業務代表', '李青釗區'], ['梁綺真', '業務代表', '李青釗區'], ['張筱珮', '業務代表', '李青釗區'], ['呂政學', '業務代表', '李青釗區'], ['王苡臻', '業務代表', '李青釗區'],
-];
-const RE_PEOPLE = [...RE_MANAGERS, ...RE_REPS];
-const RE_TEAMS = [...new Set(RE_MANAGERS.map(m => m[2]))];
-const RE_TYPES = ['創業說明會', '增員活動'];
-const RE_ATT = { in: { t: '出席', c: 'bg-emerald-500/25 text-emerald-300 border-emerald-400/40' }, leave: { t: '請假', c: 'bg-amber-500/20 text-amber-300 border-amber-400/40' }, absent: { t: '缺席', c: 'bg-rose-500/20 text-rose-300 border-rose-400/40' } };
-const RE_STEPS = [['cop', 'COP'], ['soft', '軟性活動'], ['temp', '臨時帳號'], ['deep', '深度面談'], ['inner', '內考'], ['outer', '外考'], ['reg', '登錄']];
-const reNorm = (s) => String(s || '').replace(/\s+/g, '').trim();
-const reSplit = (s) => String(s || '').split(/[、,，;；\n]+/).map(reNorm).filter(Boolean);
-const reDocId = (name) => reNorm(name).replace(/\//g, '-') || 'x';
-const reMD = (s) => { if (!s) return ''; const [, m, d] = String(s).split('-'); return `${+m}/${+d}`; };
-
-const RecruitEventEditor = ({ ev, onClose }) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const [date, setDate] = useState(ev?.date || today);
-  const [type, setType] = useState(ev?.type || RE_TYPES[0]);
-  const [name, setName] = useState(ev?.name || '');
-  const [att, setAtt] = useState(ev?.att || {});
-  const [guestTxt, setGuestTxt] = useState(() => { const g = ev?.guests || {}; const o = {}; Object.keys(g).forEach(k => { o[k] = (g[k] || []).join('、'); }); return o; });
-  const [saving, setSaving] = useState(false);
-  const [confirmDel, setConfirmDel] = useState(false);
-  const setA = (m, v) => setAtt(a => { const n = { ...a }; if (n[m] === v) delete n[m]; else n[m] = v; return n; });
-  const save = async () => {
-    setSaving(true);
-    const guests = {};
-    Object.keys(guestTxt).forEach(k => { const l = reSplit(guestTxt[k]); if (l.length) guests[k] = l; });
-    const payload = { date, type, name: name.trim() || `${reMD(date)} ${type}`, att, guests, upd: new Date().toISOString() };
-    try {
-      if (ev?.id) await updateDoc(doc(db, 'recruit_events', ev.id), payload);
-      else await addDoc(collection(db, 'recruit_events'), { ...payload, createdAt: new Date().toISOString() });
-      onClose();
-    } catch (e) { console.error(e); setSaving(false); }
-  };
-  const del = async () => { try { await deleteDoc(doc(db, 'recruit_events', ev.id)); onClose(); } catch (e) { console.error(e); } };
-  const inN = Object.values(att).filter(v => v === 'in').length;
-  const gN = Object.keys(guestTxt).reduce((s, k) => s + reSplit(guestTxt[k]).length, 0);
-  const [openReps, setOpenReps] = useState(() => { const o = {}; RE_REPS.forEach(([m, , tm]) => { if (ev?.att?.[m] || (ev?.guests?.[m] || []).length) o[tm] = true; }); return o; });
-  const row = ([m, title]) => (
-    <div key={m} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
-      <div className="flex items-center gap-2">
-        <span className="text-[14px] font-bold w-[4.5em] shrink-0">{m}</span>
-        <span className="text-[10.5px] text-white/35 w-8 shrink-0">{title === '業務代表' ? '業代' : title}</span>
-        <div className="flex gap-1.5 ml-auto">
-          {Object.entries(RE_ATT).map(([k, a]) => (
-            <button key={k} onClick={() => setA(m, k)} className={`h-8 px-3 rounded-full text-[12.5px] font-bold border ${att[m] === k ? a.c : 'border-white/10 text-white/45'}`}>{a.t}</button>
-          ))}
-        </div>
-      </div>
-      {(att[m] === 'in' || guestTxt[m]) && (
-        <input value={guestTxt[m] || ''} onChange={e => setGuestTxt(g => ({ ...g, [m]: e.target.value }))} placeholder="帶來的來賓，例如：王小明、林美華" className="w-full h-9 px-3 rounded-xl text-[13px] mt-2" />
-      )}
-    </div>
-  );
-  return createPortal(
-    <div className="jf-tech jf-dark-m fixed inset-0 z-[200] bg-black/70 backdrop-blur-sm flex items-start justify-center p-0 md:p-8 overflow-y-auto" onClick={onClose}>
-      <div className="w-full max-w-[720px] min-h-full md:min-h-0 md:rounded-3xl bg-[#0b1020] border border-white/10 text-white" onClick={e => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 bg-[#0b1020]/95 backdrop-blur px-4 pt-4 pb-3 border-b border-white/[0.06] md:rounded-t-3xl">
-          <div className="flex items-center justify-between">
-            <p className="text-[17px] font-bold">{ev?.id ? '編輯活動' : '新增活動'}</p>
-            <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center"><X size={16} /></button>
-          </div>
-          <div className="grid grid-cols-2 gap-2 mt-3">
-            <input type="date" value={date} onChange={e => setDate(e.target.value)} className="h-10 px-3 rounded-xl text-[14px]" />
-            <select value={type} onChange={e => setType(e.target.value)} className="h-10 px-2 rounded-xl text-[14px]">
-              {RE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </div>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={`活動名稱（空白就用「${reMD(date)} ${type}」）`} className="w-full h-10 px-3 rounded-xl text-[14px] mt-2" />
-          <p className="text-[11.5px] text-white/45 mt-2">出席 {inN} 位・來賓 {gN} 位　｜　再點一次可取消選擇；來賓名字用「、」隔開</p>
-        </div>
-        <div className="px-4 py-3 space-y-4">
-          {RE_TEAMS.map(tm => (
-            <div key={tm}>
-              <p className="text-[12px] font-bold text-white/45 mb-1.5">{tm}</p>
-              <div className="space-y-1.5">
-                {RE_MANAGERS.filter(m => m[2] === tm).map(row)}
-                {RE_REPS.some(m => m[2] === tm) && (openReps[tm]
-                  ? RE_REPS.filter(m => m[2] === tm).map(row)
-                  : <button onClick={() => setOpenReps(o => ({ ...o, [tm]: true }))} className="w-full h-9 rounded-xl border border-dashed border-white/15 text-[12.5px] font-bold text-white/50">＋ 業務代表（{RE_REPS.filter(m => m[2] === tm).length} 位）</button>)}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="sticky bottom-0 bg-[#0b1020]/95 backdrop-blur px-4 py-3 border-t border-white/[0.06] flex gap-2 md:rounded-b-3xl">
-          {ev?.id && (confirmDel
-            ? <button onClick={del} className="h-11 px-4 rounded-xl bg-rose-500 text-white font-bold text-[14px]">確定刪除</button>
-            : <button onClick={() => setConfirmDel(true)} className="h-11 w-11 rounded-xl bg-white/10 flex items-center justify-center text-rose-300"><Trash2 size={16} /></button>)}
-          <button onClick={save} disabled={saving} className="flex-1 h-11 rounded-xl bg-amber-400 text-[#1a1300] font-bold text-[15px] disabled:opacity-50">{saving ? '儲存中…' : '儲存'}</button>
-        </div>
-      </div>
-    </div>, document.body);
-};
-
-const RecruitEventsPage = ({ loggedInUser, recruits }) => {
-  const allowed = loggedInUser?.name === '吳政翰';
-  const [tab, setTab] = useState('summary');
-  const [events, setEvents] = useState([]);
-  const [pros, setPros] = useState([]);
-  const [ivs, setIvs] = useState([]);
-  const [loaded, setLoaded] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [typeF, setTypeF] = useState('');
-  const [selEv, setSelEv] = useState('');
-  const [mgrF, setMgrF] = useState('');
-  const [q, setQ] = useState('');
-  const [cardOf, setCardOf] = useState(null);
-  const [adding, setAdding] = useState(false);
-  const [newP, setNewP] = useState({ name: '', by: '' });
-  const [rmId, setRmId] = useState(null);
-
-  useEffect(() => {
-    if (!allowed) return;
-    const u1 = onSnapshot(collection(db, 'recruit_events'), s => { setEvents(s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')))); setLoaded(true); }, e => { console.error(e); setLoaded(true); });
-    const u2 = onSnapshot(collection(db, 'recruit_prospects'), s => setPros(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.error(e));
-    const u3 = onSnapshot(collection(db, 'interview_records'), s => setIvs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.error(e));
-    return () => { u1(); u2(); u3(); };
-  }, [allowed]);
-
-  // ---- 總表 ----
-  const evShown = events.filter(e => !typeF || e.type === typeF);
-  const stat = useMemo(() => {
-    const o = {};
-    RE_PEOPLE.forEach(([m]) => { o[m] = { in: 0, leave: 0, absent: 0, g: 0 }; });
-    evShown.forEach(e => RE_PEOPLE.forEach(([m]) => { const a = e.att?.[m]; if (a && o[m][a] !== undefined) o[m][a]++; o[m].g += (e.guests?.[m] || []).length; }));
-    return o;
-  }, [evShown]);
-  const pct = (m) => evShown.length ? Math.round(stat[m].in / evShown.length * 100) : 0;
-
-  // ---- 準增員：活動來賓自動帶入＋手動新增；打勾＝自動判斷，手動可改 ----
-  const prospects = useMemo(() => {
-    const map = {};
-    const ensure = (nm) => { const k = reNorm(nm); if (!k) return null; if (!map[k]) map[k] = { key: k, name: k, by: '', last: '', cop: false, soft: false, evs: [] }; return map[k]; };
-    events.forEach(e => Object.entries(e.guests || {}).forEach(([m, list]) => (list || []).forEach(g => {
-      const p = ensure(g); if (!p) return;
-      if (!p.by) p.by = m;
-      if (e.type === '創業說明會') p.cop = true;
-      if (e.type === '增員活動') p.soft = true;
-      if (String(e.date) > p.last) p.last = String(e.date);
-      p.evs.push(e);
-    })));
-    pros.forEach(d => { const p = ensure(d.name); if (!p) return; p.doc = d; if (d.by) p.by = d.by; const c = String(d.createdAt || '').slice(0, 10); if (!p.last) p.last = c; });
-    const tempSet = new Set((recruits || []).map(r => reNorm(r.name)));
-    const ivMap = {};
-    ivs.forEach(r => { const k = reNorm(r.cand); if (!k) return; if (!ivMap[k] || String(r.at || '') > String(ivMap[k].at || '')) ivMap[k] = r; });
-    return Object.values(map).filter(p => !p.doc?.hidden).map(p => {
-      const iv = ivMap[p.key];
-      const auto = { cop: p.cop, soft: p.soft, temp: tempSet.has(p.key), deep: !!iv, inner: !!iv?.doneInner, outer: !!iv?.doneOuter, reg: !!iv?.doneReg };
-      const man = p.doc?.manual || {};
-      const val = {}; RE_STEPS.forEach(([k]) => { val[k] = man[k] !== undefined ? !!man[k] : auto[k]; });
-      return { ...p, iv, auto, man, val, n: RE_STEPS.filter(([k]) => val[k]).length };
-    }).sort((a, b) => String(b.last).localeCompare(String(a.last)) || a.name.localeCompare(b.name));
-  }, [events, pros, recruits, ivs]);
-  const proShown = prospects.filter(p => (!mgrF || p.by === mgrF) && (!q.trim() || p.name.includes(reNorm(q))));
-
-  const toggle = async (p, k) => {
-    const next = !p.val[k];
-    const man = { ...p.man };
-    if (next === p.auto[k]) delete man[k]; else man[k] = next;
-    try { await setDoc(doc(db, 'recruit_prospects', p.doc?.id || reDocId(p.name)), { name: p.name, manual: man, upd: new Date().toISOString(), ...(p.doc ? {} : { createdAt: new Date().toISOString() }) }, { merge: true }); } catch (e) { console.error(e); }
-  };
-  const addProspect = async () => {
-    const nm = reNorm(newP.name); if (!nm) return;
-    try { await setDoc(doc(db, 'recruit_prospects', reDocId(nm)), { name: nm, by: newP.by || '', hidden: false, createdAt: new Date().toISOString() }, { merge: true }); setNewP({ name: '', by: '' }); setAdding(false); } catch (e) { console.error(e); }
-  };
-  const removeProspect = async (p) => {
-    try {
-      if (p.evs.length) await setDoc(doc(db, 'recruit_prospects', p.doc?.id || reDocId(p.name)), { name: p.name, hidden: true }, { merge: true });
-      else await deleteDoc(doc(db, 'recruit_prospects', p.doc.id));
-      setRmId(null);
-    } catch (e) { console.error(e); }
-  };
-
-  if (!allowed) return null;
-  const glass = 'rounded-3xl border border-white/10 bg-white/[0.06]';
-  const evSel = events.find(e => e.id === selEv) || events[events.length - 1];
-  const TABS = [['summary', '參與總表'], ['guests', '分活動來賓'], ['track', '準增員追蹤']];
-
-  return (
-    <div className="text-white animate-fade-in space-y-3 pb-6">
-      <div className="pt-1 flex items-end gap-3">
-        <div className="mr-auto">
-          <h1 className="text-[26px] md:text-[28px] font-bold tracking-tight leading-none">增員活動</h1>
-          <p className="text-[12px] text-white/50 mt-2">創業說明會、增員活動的主管與業務代表參與、來賓追蹤，只有你看得到</p>
-        </div>
-        <button onClick={() => setEditing({})} className="h-10 px-4 rounded-full bg-amber-400 text-[#1a1300] font-bold text-[13.5px] flex items-center gap-1.5 shrink-0"><Plus size={16} />新增活動</button>
-      </div>
-      <div className="flex gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/10">
-        {TABS.map(([k, t]) => <button key={k} onClick={() => setTab(k)} className={`flex-1 h-9 rounded-xl text-[13.5px] font-bold ${tab === k ? 'bg-white text-gray-900' : 'text-white/60'}`}>{t}</button>)}
-      </div>
-      {!loaded && <p className="text-center text-[13px] text-white/40 py-8">載入中…</p>}
-
-      {loaded && tab === 'summary' && (
-        <div className={`${glass} p-3.5`}>
-          <div className="flex items-center gap-2 mb-3">
-            <p className="text-[14px] font-bold mr-auto">參與總表 <span className="text-white/40 font-normal text-[12px]">{evShown.length} 場</span></p>
-            <select value={typeF} onChange={e => setTypeF(e.target.value)} className="h-9 px-2 rounded-xl text-[13px]">
-              <option value="">全部類型</option>
-              {RE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </div>
-          {evShown.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8">還沒有活動，按右上「新增活動」開始記錄</p> : (
-            <div className="overflow-x-auto no-scrollbar -mx-1">
-              <table className="border-separate border-spacing-0 text-[12.5px] min-w-full">
-                <thead>
-                  <tr className="text-white/45 text-[11px]">
-                    <th className="sticky left-0 z-[1] bg-[#121726] text-left font-bold px-2 py-2 min-w-[76px]">人員</th>
-                    <th className="px-1.5 py-2 font-bold whitespace-nowrap">出席率</th>
-                    <th className="px-1.5 py-2 font-bold whitespace-nowrap">來賓</th>
-                    {evShown.map(e => (
-                      <th key={e.id} className="px-1 py-1.5 font-bold whitespace-nowrap">
-                        <button onClick={() => setEditing(e)} className="leading-tight active:opacity-60">
-                          <span className="block text-white/80 text-[12px]">{reMD(e.date)}</span>
-                          <span className={`block text-[10px] ${e.type === '創業說明會' ? 'text-amber-300/80' : 'text-sky-300/80'}`}>{e.type === '創業說明會' ? '說明會' : '活動'}</span>
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {RE_TEAMS.map(tm => {
-                    const ms = [...RE_MANAGERS.filter(m => m[2] === tm).map(m => m[0]), ...RE_REPS.filter(m => m[2] === tm && (stat[m[0]].in + stat[m[0]].leave + stat[m[0]].absent + stat[m[0]].g) > 0).map(m => m[0])];
-                    const tg = ms.reduce((s, m) => s + stat[m].g, 0);
-                    return (
-                      <React.Fragment key={tm}>
-                        <tr className="bg-white/[0.05]">
-                          <td className="sticky left-0 z-[1] bg-[#1a2032] px-2 py-1.5 text-[11.5px] font-bold text-white/70 whitespace-nowrap">{tm}</td>
-                          <td className="px-1.5 py-1.5"></td>
-                          <td className="px-1.5 py-1.5 text-center font-bold tabular-nums text-white/70">{tg}</td>
-                          {evShown.map(e => { const n = ms.filter(m => e.att?.[m] === 'in').length; const g = ms.reduce((s, m) => s + (e.guests?.[m] || []).length, 0); return <td key={e.id} className="px-1 py-1.5 text-center text-[10.5px] text-white/50 tabular-nums whitespace-nowrap">{n}人{g ? `・${g}` : ''}</td>; })}
-                        </tr>
-                        {ms.map(m => (
-                          <tr key={m} className="border-b border-white/5">
-                            <td className="sticky left-0 z-[1] bg-[#121726] px-2 py-2 font-bold whitespace-nowrap border-b border-white/[0.05]">{m}{RE_REPS.some(r => r[0] === m) && <span className="ml-1 text-[9.5px] font-bold text-white/35">業代</span>}</td>
-                            <td className={`px-1.5 py-2 text-center tabular-nums font-bold border-b border-white/[0.05] ${pct(m) >= 80 ? 'text-emerald-300' : pct(m) < 50 ? 'text-rose-300' : 'text-white/80'}`}>{pct(m)}%</td>
-                            <td className="px-1.5 py-2 text-center tabular-nums font-bold text-amber-300 border-b border-white/[0.05]">{stat[m].g}</td>
-                            {evShown.map(e => {
-                              const a = e.att?.[m]; const g = (e.guests?.[m] || []).length;
-                              return (
-                                <td key={e.id} className="px-1 py-1.5 text-center border-b border-white/[0.05]">
-                                  {a === 'in' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 px-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold tabular-nums">✓{g ? <span className="ml-0.5 text-amber-300">{g}</span> : ''}</span>
-                                    : a === 'leave' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 rounded-lg bg-amber-500/15 text-amber-300 font-bold">假</span>
-                                    : a === 'absent' ? <span className="inline-flex items-center justify-center min-w-[34px] h-7 rounded-lg bg-rose-500/15 text-rose-300 font-bold">✗</span>
-                                    : <span className="text-white/20">{g ? <span className="text-amber-300 font-bold">{g}</span> : '—'}</span>}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="text-[10.5px] text-white/35 mt-3 leading-snug">✓＝出席，旁邊金色數字＝帶來的來賓數；假＝請假；✗＝缺席。區列的「3人・2」＝該區出席 3 人、帶 2 位來賓。業務代表有出席或帶來賓才會列出。點日期可以編輯那一場。</p>
-        </div>
-      )}
-
-      {loaded && tab === 'guests' && (
-        <div className={`${glass} p-3.5`}>
-          {events.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8">還沒有活動</p> : (<>
-            <div className="flex items-center gap-2 mb-3">
-              <select value={evSel?.id || ''} onChange={e => setSelEv(e.target.value)} className="h-10 px-2 rounded-xl text-[13.5px] flex-1 min-w-0">
-                {[...events].reverse().map(e => <option key={e.id} value={e.id}>{reMD(e.date)}・{e.name}</option>)}
-              </select>
-              <button onClick={() => setEditing(evSel)} className="h-10 px-3 rounded-xl bg-white/10 text-[13px] font-bold flex items-center gap-1 shrink-0"><Edit3 size={14} />編輯</button>
-            </div>
-            {evSel && (() => {
-              const all = RE_PEOPLE.map(m => m[0]);
-              const inN = all.filter(m => evSel.att?.[m] === 'in').length;
-              const gN = all.reduce((s, m) => s + (evSel.guests?.[m] || []).length, 0);
-              const by = (v) => all.filter(m => evSel.att?.[m] === v);
-              const none = RE_MANAGERS.map(m => m[0]).filter(m => !evSel.att?.[m] && !(evSel.guests?.[m] || []).length);
-              return (<>
-                <div className="grid grid-cols-3 gap-2 mb-3">
-                  <div className="rounded-2xl bg-white/[0.06] px-3 py-2"><p className="text-[10.5px] text-white/50">類型</p><p className={`text-[14px] font-bold mt-0.5 ${evSel.type === '創業說明會' ? 'text-amber-300' : 'text-sky-300'}`}>{evSel.type}</p></div>
-                  <div className="rounded-2xl bg-emerald-500/15 px-3 py-2"><p className="text-[10.5px] text-emerald-200/80">出席</p><p className="text-[20px] font-bold tabular-nums leading-tight">{inN}<span className="text-[12px] text-white/50 ml-0.5">人</span></p></div>
-                  <div className="rounded-2xl bg-amber-500/15 px-3 py-2"><p className="text-[10.5px] text-amber-200/80">來賓</p><p className="text-[20px] font-bold tabular-nums leading-tight">{gN}<span className="text-[12px] text-white/50 ml-0.5">位</span></p></div>
-                </div>
-                <div className="space-y-3">
-                  {RE_TEAMS.map(tm => {
-                    const ms = RE_PEOPLE.filter(m => m[2] === tm && (evSel.guests?.[m[0]] || []).length).map(m => m[0]);
-                    if (!ms.length) return null;
-                    return (
-                      <div key={tm}>
-                        <p className="text-[12px] font-bold text-white/45 mb-1.5">{tm}</p>
-                        <div className="space-y-1.5">
-                          {ms.map(m => (
-                            <div key={m} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 flex items-start gap-3">
-                              <span className="text-[14px] font-bold w-[4.5em] shrink-0 pt-0.5">{m}</span>
-                              <div className="flex flex-wrap gap-1.5 flex-1">
-                                {evSel.guests[m].map(g => <span key={g} className="px-2.5 py-1 rounded-full bg-amber-400/15 text-amber-200 text-[13px] font-bold">{g}</span>)}
-                              </div>
-                              <span className="text-[12px] text-white/40 tabular-nums shrink-0 pt-1">{evSel.guests[m].length} 位</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {gN === 0 && <p className="text-center text-[13px] text-white/40 py-4">這場還沒有登記來賓</p>}
-                </div>
-                <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-1 text-[12px] leading-relaxed">
-                  {by('in').filter(m => !(evSel.guests?.[m] || []).length).length > 0 && <p><span className="text-emerald-300/80 font-bold">出席未帶來賓：</span><span className="text-white/60">{by('in').filter(m => !(evSel.guests?.[m] || []).length).join('、')}</span></p>}
-                  {by('leave').length > 0 && <p><span className="text-amber-300/80 font-bold">請假：</span><span className="text-white/60">{by('leave').join('、')}</span></p>}
-                  {by('absent').length > 0 && <p><span className="text-rose-300/80 font-bold">缺席：</span><span className="text-white/60">{by('absent').join('、')}</span></p>}
-                  {none.length > 0 && <p><span className="text-white/40 font-bold">主管未填：</span><span className="text-white/40">{none.join('、')}</span></p>}
-                </div>
-              </>);
-            })()}
-          </>)}
-        </div>
-      )}
-
-      {loaded && tab === 'track' && (<>
-        <div className="grid grid-cols-4 md:grid-cols-7 gap-1.5">
-          {RE_STEPS.map(([k, t]) => (
-            <div key={k} className={`${glass} rounded-2xl px-2 py-2 text-center`}>
-              <p className="text-[10.5px] text-white/50 whitespace-nowrap">{t}</p>
-              <p className="text-[20px] font-bold tabular-nums leading-tight">{prospects.filter(p => p.val[k]).length}</p>
-            </div>
-          ))}
-        </div>
-        <div className={`${glass} p-3.5`}>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <p className="text-[14px] font-bold mr-auto">準增員追蹤 <span className="text-white/40 font-normal text-[12px]">{proShown.length} 位</span></p>
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋姓名" className="h-9 px-3 rounded-xl text-[13px] w-28" />
-            <select value={mgrF} onChange={e => setMgrF(e.target.value)} className="h-9 px-2 rounded-xl text-[13px]">
-              <option value="">全部人員</option>
-              {RE_PEOPLE.map(([m]) => <option key={m} value={m}>{m}</option>)}
-            </select>
-            <button onClick={() => setAdding(a => !a)} className="h-9 px-3 rounded-xl bg-white/10 text-[13px] font-bold flex items-center gap-1"><UserPlus size={14} />新增</button>
-          </div>
-          {adding && (
-            <div className="flex gap-2 mb-3">
-              <input value={newP.name} onChange={e => setNewP(p => ({ ...p, name: e.target.value }))} placeholder="姓名" className="h-10 px-3 rounded-xl text-[14px] flex-1 min-w-0" />
-              <select value={newP.by} onChange={e => setNewP(p => ({ ...p, by: e.target.value }))} className="h-10 px-2 rounded-xl text-[13.5px] w-28">
-                <option value="">接觸人</option>
-                {RE_PEOPLE.map(([m]) => <option key={m} value={m}>{m}</option>)}
-              </select>
-              <button onClick={addProspect} className="h-10 px-4 rounded-xl bg-amber-400 text-[#1a1300] font-bold text-[14px] shrink-0">加入</button>
-            </div>
-          )}
-          {prospects.length === 0 ? <p className="text-center text-[13px] text-white/40 py-8 leading-relaxed">還沒有準增員。<br />活動裡登記的來賓會自動出現在這裡，也可以按「新增」手動加入。</p> : (
-            <div className="overflow-x-auto no-scrollbar -mx-1">
-              <table className="border-separate border-spacing-0 text-[12.5px] min-w-full">
-                <thead>
-                  <tr className="text-white/45 text-[11px]">
-                    <th className="sticky left-0 z-[1] bg-[#121726] text-left font-bold px-2 py-2 min-w-[96px]">姓名</th>
-                    {RE_STEPS.map(([k, t]) => <th key={k} className="px-1 py-2 font-bold whitespace-nowrap">{t}</th>)}
-                    <th className="px-1 py-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {proShown.map(p => (
-                    <tr key={p.key}>
-                      <td className="sticky left-0 z-[1] bg-[#121726] px-2 py-2 border-b border-white/[0.05] whitespace-nowrap">
-                        <span className="flex items-center gap-1.5">
-                          <b className="text-[14px]">{p.name}</b>
-                          {p.iv?.cardHtml && <button onClick={() => setCardOf(p.iv)} className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300">職涯卡</button>}
-                        </span>
-                        <span className="block text-[10.5px] text-white/40 mt-0.5">{p.by || '—'}{p.last ? `・${reMD(p.last)}` : ''}</span>
-                      </td>
-                      {RE_STEPS.map(([k]) => {
-                        const on = p.val[k]; const manual = p.man[k] !== undefined;
-                        return (
-                          <td key={k} className="px-1 py-1.5 text-center border-b border-white/[0.05]">
-                            <button onClick={() => toggle(p, k)} className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border ${on ? (manual ? 'bg-amber-400/25 border-amber-400/50 text-amber-300' : 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300') : (manual ? 'border-dashed border-white/25 text-white/20' : 'border-white/10 text-transparent')}`}>
-                              <CheckCircle2 size={16} />
-                            </button>
-                          </td>
-                        );
-                      })}
-                      <td className="px-1 py-1.5 text-center border-b border-white/[0.05]">
-                        {rmId === p.key
-                          ? <button onClick={() => removeProspect(p)} className="h-7 px-2 rounded-lg bg-rose-500 text-white text-[11px] font-bold whitespace-nowrap">移除</button>
-                          : <button onClick={() => setRmId(p.key)} className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-white/30"><Trash2 size={13} /></button>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="text-[10.5px] text-white/35 mt-3 leading-snug">綠色勾＝App 自動判斷：COP／軟性活動看活動來賓名單；臨時帳號看組織裡的臨時帳號；深度面談看尚豐領航有沒有他的職涯卡；內考、外考、登錄看面談紀錄的完成狀態。金色勾＝你手動打的；虛線框＝你手動取消。姓名要跟職涯卡、臨時帳號寫得一樣才對得上。</p>
-        </div>
-      </>)}
-
-      {editing && <RecruitEventEditor ev={editing.id ? editing : null} onClose={() => setEditing(null)} />}
-      {cardOf && <InterviewCardModal html={cardOf.cardHtml} name={cardOf.cand || ''} onClose={() => setCardOf(null)} />}
-    </div>
-  );
-};
-
 // --- 戰情室：本月待收／要收（取代保費金額分佈）---
 // 待收＝已受理、尚未發單的案件（受理中）；要收＝預計本月成交的商機（商機追蹤裡預計成交日在本月）
 const WarCollectPanel = ({ summary, deals, visibleIds, today, money, onSelect, dense }) => {
@@ -9331,12 +8925,579 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
   );
 };
 
-const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMode }) => {
+// --- 知識庫：新人訓練教材版面（結構化文章 blocksJson 的畫法）---
+const KB_TRAINING_GROUPS = ['工作主要目的', '行程安排', '行程紀錄', '銷售須知', '商品須知', '競賽須知'];
+const KB_ICONS = { book: BookOpen, activity: Activity, target: Target, users: Users, shield: ShieldCheck, check: CheckCircle2, money: DollarSign, chart: BarChartIcon, calendar: Calendar, star: Star, trophy: Trophy, heart: Heart, phone: Phone, userplus: UserPlus, list: ListIcon, branch: GitBranch, chat: MessageCircle, network: Network };
+const KbIcon = ({ name, size = 16, className = '' }) => { const I = KB_ICONS[name] || BookOpen; return <I size={size} className={className} />; };
+const kbShortTitle = (t = '') => t.replace(/^【[^】]*】\s*/, '');
+const kbTitleTag = (t = '') => { const m = t.match(/^【([^】]*)】/); return m ? m[1] : ''; };
+const KB_SPAN = { 4: 'md:col-span-4', 5: 'md:col-span-5', 6: 'md:col-span-6', 7: 'md:col-span-7', 8: 'md:col-span-8', 12: 'md:col-span-12' };
+const KB_COLS = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-1 sm:grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-4' };
+
+const KbSec = ({ icon, title, sub }) => title ? (
+  <div className="flex items-center gap-2 mb-3">
+    {icon && <span className="w-7 h-7 rounded-lg bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0"><KbIcon name={icon} size={15} /></span>}
+    <h4 className="text-sm font-bold text-white leading-snug">{title}{sub && <span className="ml-1.5 text-xs font-normal text-white/40">{sub}</span>}</h4>
+  </div>
+) : null;
+
+const KbPanel = ({ children, className = '' }) => (
+  <div className={`rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5 min-w-0 ${className}`}>{children}</div>
+);
+
+const KbBlock = ({ b }) => {
+  if (!b) return null;
+  switch (b.t) {
+    case 'row':
+      return (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          {(b.cols || []).map((c, i) => (
+            <div key={i} className={`${KB_SPAN[c.span] || 'md:col-span-6'} space-y-4 min-w-0`}>
+              {(c.blocks || []).map((x, j) => <KbBlock key={j} b={x} />)}
+            </div>
+          ))}
+        </div>
+      );
+    case 'hero':
+      return (
+        <div className="rounded-2xl border border-amber-300/20 bg-gradient-to-br from-amber-400/15 via-white/[0.04] to-transparent p-5 sm:p-6 flex gap-4">
+          <div className="hidden sm:flex w-12 h-12 shrink-0 rounded-xl bg-amber-400/20 text-amber-300 items-center justify-center"><KbIcon name={b.icon} size={24} /></div>
+          <div className="min-w-0">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[11px] font-bold">{b.tag}</span>
+            <p className="mt-2 text-lg sm:text-xl font-bold text-white leading-snug">{b.quote}</p>
+            {b.sub && <p className="mt-2 text-sm text-white/60 leading-relaxed">{b.sub}</p>}
+          </div>
+        </div>
+      );
+    case 'text':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <div className="space-y-2">{(b.paras || []).map((p, i) => <p key={i} className="text-sm text-white/75 leading-relaxed">{p}</p>)}</div>
+        </KbPanel>
+      );
+    case 'list':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <ul className="space-y-2.5">
+            {(b.items || []).map((it, i) => (
+              <li key={i} className="flex gap-2.5">
+                <CheckCircle2 size={15} className="text-amber-300 mt-0.5 shrink-0" />
+                <div className="text-sm min-w-0 leading-relaxed">
+                  <span className="font-bold text-white">{it.t}</span>
+                  {it.d && <span className="block text-white/60">{it.d}</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </KbPanel>
+      );
+    case 'cards':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <div className={`grid gap-2.5 ${KB_COLS[b.cols] || KB_COLS[2]}`}>
+            {(b.items || []).map((it, i) => (
+              <div key={i} className="rounded-xl bg-white/[0.05] border border-white/5 p-3 min-w-0">
+                {it.label && <p className="text-[11px] font-bold text-amber-300">{it.label}</p>}
+                <p className="text-base sm:text-lg font-bold text-white leading-snug">{it.value}</p>
+                {it.sub && <p className="mt-1 text-xs text-white/55 leading-relaxed">{it.sub}</p>}
+              </div>
+            ))}
+          </div>
+        </KbPanel>
+      );
+    case 'steps':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <ol className="space-y-2.5">
+            {(b.items || []).map((it, i) => (
+              <li key={i} className="flex gap-3 rounded-xl bg-white/[0.04] border border-white/5 p-3">
+                {it.n && <span className="min-w-[2.5rem] h-8 px-2 rounded-lg bg-amber-400/15 text-amber-300 text-xs font-bold flex items-center justify-center shrink-0 whitespace-nowrap">{it.n}</span>}
+                <div className="min-w-0 text-sm leading-relaxed">
+                  <p className="font-bold text-white">{it.t}</p>
+                  {it.d && <p className="text-white/60 mt-0.5">{it.d}</p>}
+                  {it.ref && <p className="mt-1.5 text-xs text-sky-300/90 flex gap-1.5"><Phone size={12} className="mt-0.5 shrink-0" /><span>{it.ref}</span></p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </KbPanel>
+      );
+    case 'aside':
+      return (
+        <div className="rounded-2xl border border-white/10 border-l-4 border-l-amber-400/70 bg-white/[0.04] p-4 sm:p-5 min-w-0">
+          <KbSec icon={b.icon} title={b.title} />
+          <div className="space-y-1.5">{(b.lines || []).map((l, i) => <p key={i} className="text-sm text-white/70 leading-relaxed">{l}</p>)}</div>
+        </div>
+      );
+    case 'checklist':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <ul className="space-y-2">
+            {(b.items || []).map((t, i) => (
+              <li key={i} className="flex gap-2.5 text-sm text-white/75 leading-relaxed"><Square size={15} className="text-white/35 mt-0.5 shrink-0" /><span>{t}</span></li>
+            ))}
+          </ul>
+        </KbPanel>
+      );
+    case 'timeline':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} sub={b.sub} />
+          <ol className="space-y-3">
+            {(b.items || []).map((it, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-bold text-white leading-snug">{it.t}{it.tag && <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 text-[10px] font-bold align-middle">{it.tag}</span>}</p>
+                  {(it.lines || []).map((l, j) => <p key={j} className="text-xs sm:text-[13px] text-white/60 leading-relaxed">{l}</p>)}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </KbPanel>
+      );
+    case 'notes':
+      return (
+        <div className="rounded-2xl border border-amber-300/25 bg-amber-400/10 p-4 sm:p-5 flex gap-3">
+          <AlertTriangle size={18} className="text-amber-300 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-amber-200">{b.title || '注意事項'}</p>
+            <ul className="mt-1.5 space-y-1">{(b.items || []).map((t, i) => <li key={i} className="text-sm text-amber-100/80 leading-relaxed">• {t}</li>)}</ul>
+          </div>
+        </div>
+      );
+    case 'score':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {(b.items || []).map((it, i) => (
+              <div key={i} className="rounded-xl bg-white/[0.05] border border-white/5 p-3.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-white">{it.name}</p>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold whitespace-nowrap">{it.pts} 分</span>
+                </div>
+                <p className="mt-2 text-xs sm:text-[13px] text-white/65 leading-relaxed">{it.def}</p>
+                {it.app && <p className="mt-2 text-xs text-sky-300/90 flex gap-1.5"><Phone size={12} className="mt-0.5 shrink-0" /><span>{it.app}</span></p>}
+                {it.note && <p className="mt-2 text-xs text-amber-200/80 leading-relaxed">※ {it.note}</p>}
+              </div>
+            ))}
+          </div>
+        </KbPanel>
+      );
+    case 'table':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          {b.note && <p className="text-xs text-white/55 mb-3 leading-relaxed">{b.note}</p>}
+          <div className="overflow-x-auto -mx-1">
+            <table className="w-full text-sm border-collapse min-w-[18rem]">
+              <thead><tr>{(b.head || []).map((h, i) => <th key={i} className="text-left text-[11px] font-bold text-amber-300 px-2.5 py-2 border-b border-white/10 whitespace-nowrap">{h}</th>)}</tr></thead>
+              <tbody>
+                {(b.rows || []).map((r, i) => (
+                  <tr key={i} className="border-b border-white/5 last:border-0">
+                    {r.map((c, j) => <td key={j} className={`px-2.5 py-2 align-top leading-relaxed ${j === 0 ? 'font-bold text-white' : 'text-white/70'}`}>{c}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </KbPanel>
+      );
+    case 'flow':
+      return (
+        <KbPanel>
+          <KbSec icon={b.icon} title={b.title} />
+          <div className="flex flex-wrap items-center gap-y-2">
+            {(b.items || []).map((t, i) => (
+              <React.Fragment key={i}>
+                <span className="px-3 py-1.5 rounded-lg bg-white/[0.07] border border-white/10 text-xs sm:text-sm font-bold text-white">{t}</span>
+                {i < b.items.length - 1 && <ChevronRight size={14} className="text-amber-300/70 mx-1 shrink-0" />}
+              </React.Fragment>
+            ))}
+          </div>
+        </KbPanel>
+      );
+    case 'ladder': {
+      const n = (b.items || []).length;
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <div className="flex flex-col items-center gap-1.5">
+            <p className="text-[11px] tracking-widest text-white/40">▲ {b.top}</p>
+            {(b.items || []).map((it, k) => (
+              <div key={k} className="flex items-center gap-3 rounded-xl border border-amber-300/30 px-3.5 py-2.5 min-w-0" style={{ width: `${100 - k * (30 / Math.max(1, n - 1))}%`, background: `rgba(251,191,36,${(0.3 - k * 0.04).toFixed(2)})` }}>
+                <span className="w-6 h-6 rounded-full bg-amber-400 text-[#1a1200] text-[13px] font-black flex items-center justify-center shrink-0">{k + 1}</span>
+                <div className="min-w-0"><p className="text-sm font-bold text-white">{it.t}</p><p className="text-xs text-white/60 leading-snug">{it.d}</p></div>
+              </div>
+            ))}
+            <p className="text-[11px] tracking-widest text-white/40">▼ {b.bottom}</p>
+          </div>
+        </KbPanel>
+      );
+    }
+    case 'bars': {
+      const mx = b.max || Math.max(...(b.items || []).map(i => i.value));
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <div className="space-y-2.5">
+            {(b.items || []).map((it, i) => (
+              <div key={i} className="grid grid-cols-[5.5rem_1fr_2.75rem] gap-2.5 items-center text-[13px]">
+                <span className="text-white/60">{it.label}</span>
+                <div className="h-3.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300" style={{ width: `${Math.max(3, it.value / mx * 100)}%` }} /></div>
+                <b className="text-right tabular-nums text-white">{it.value}{b.unit || ''}</b>
+              </div>
+            ))}
+          </div>
+          {b.note && <p className="mt-3 text-xs text-white/55">{b.note}</p>}
+        </KbPanel>
+      );
+    }
+    case 'funnel': {
+      const mx = Math.max(...(b.items || []).map(i => i.value));
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <div className="flex flex-col items-center gap-1">
+            {(b.items || []).map((it, i) => (
+              <React.Fragment key={i}>
+                {it.c && <p className="text-[11px] text-amber-300">▼ 轉換率 {it.c}</p>}
+                <div className="flex justify-between gap-2.5 rounded-xl border border-amber-300/35 bg-gradient-to-r from-amber-400/35 to-amber-400/15 px-4 py-2 text-[13px] min-w-0" style={{ width: `${Math.max(34, it.value / mx * 100)}%` }}>
+                  <span className="text-white">{it.label}</span><b className="tabular-nums text-white">{it.value}</b>
+                </div>
+              </React.Fragment>
+            ))}
+          </div>
+          {b.note && <p className="mt-3 text-xs text-white/55">{b.note}</p>}
+        </KbPanel>
+      );
+    }
+    case 'weekgrid': {
+      const KC = { meet: 'border-sky-300/50 bg-sky-300/10', sales: 'border-amber-300/50 bg-amber-300/10', recr: 'border-violet-300/55 bg-violet-400/15' };
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <div className="grid grid-cols-5 gap-2">
+            {(b.items || []).map((it, i) => (
+              <div key={i} className={`rounded-xl border px-1.5 py-3 text-center min-w-0 ${KC[it.k] || 'border-white/10 bg-white/[0.05]'}`}>
+                <p className="text-[11px] text-white/60">週{it.d}</p><p className="text-sm font-bold text-white mt-0.5">{it.t}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-white/60">
+            <span><i className="inline-block w-2 h-2 rounded-sm bg-sky-300/70 mr-1.5" />區會議</span>
+            <span><i className="inline-block w-2 h-2 rounded-sm bg-amber-300/75 mr-1.5" />銷售</span>
+            <span><i className="inline-block w-2 h-2 rounded-sm bg-violet-400/80 mr-1.5" />增員</span>
+          </div>
+        </KbPanel>
+      );
+    }
+    case 'daybar': {
+      const tm = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
+      const DK = { fix: 'bg-sky-300/70', act: 'bg-amber-300/75', rest: 'bg-white/20' };
+      const st = tm(b.start), en = tm(b.end); let pos = st; const segs = [];
+      (b.items || []).forEach((it, i) => {
+        const a = tm(it.s), z = tm(it.e);
+        if (a > pos) segs.push(<div key={`s${i}`} style={{ flex: a - pos }} />);
+        segs.push(<div key={i} className={`${DK[it.k] || 'bg-white/20'} border-r border-[#0b1220]`} style={{ flex: z - a }} title={`${it.s}–${it.e} ${it.t}`} />);
+        pos = z;
+      });
+      if (pos < en) segs.push(<div key="end" style={{ flex: en - pos }} />);
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <div className="flex h-8 rounded-xl overflow-hidden bg-white/[0.07] border border-white/10">{segs}</div>
+          <div className="flex justify-between text-[11px] text-white/40 mt-1"><span>{b.start}</span><span>{b.end}</span></div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-xs text-white/60">
+            {(b.items || []).map((it, i) => <span key={i}><i className={`inline-block w-2 h-2 rounded-sm mr-1.5 ${DK[it.k] || 'bg-white/20'}`} />{it.s} {it.t}</span>)}
+          </div>
+          {b.note && <p className="mt-3 text-xs text-white/55">{b.note}</p>}
+        </KbPanel>
+      );
+    }
+    case 'income3': {
+      const W = 340, H = 190, x0 = 34, x1 = 330, yb = 168, yt = 14, N = 5;
+      const A = [50, 54, 56, 56, 56], B = [0, 12, 28, 46, 64], C = [0, 0, 10, 36, 80];
+      const mx = Math.max(...A.map((v, i) => v + B[i] + C[i]));
+      const X = i => x0 + i * (x1 - x0) / (N - 1), Y = v => yb - v / mx * (yb - yt);
+      const poly = (lo, hi) => 'M' + hi.map((v, i) => X(i) + ',' + Y(v)).join(' L') + ' L' + lo.map((v, i) => X(i) + ',' + Y(v)).reverse().join(' L') + ' Z';
+      const s1 = A, s2 = A.map((v, i) => v + B[i]), s3 = s2.map((v, i) => v + C[i]), z = A.map(() => 0);
+      const cols = ['#fbbf24', '#7dd3fc', '#34d399'];
+      return (
+        <KbPanel>
+          <KbSec title={b.title} />
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-64" role="img" aria-label="三塊收入隨時間往上長的示意圖">
+            <path d={poly(z, s1)} fill={cols[0]} fillOpacity=".8" />
+            <path d={poly(s1, s2)} fill={cols[1]} fillOpacity=".75" />
+            <path d={poly(s2, s3)} fill={cols[2]} fillOpacity=".75" />
+            <path d={`M${x0} ${yt} V${yb} H${x1}`} fill="none" stroke="rgba(255,255,255,.35)" strokeWidth="1.2" />
+            <text x={x0 - 6} y={yt + 8} textAnchor="end" fontSize="10" fill="rgba(255,255,255,.45)">所得</text>
+            <text x={x1} y={yb + 16} textAnchor="end" fontSize="10" fill="rgba(255,255,255,.45)">時間 →</text>
+            <text x={X(0.35)} y={Y(25)} fontSize="15" fontWeight="900" fill="#1a1200">①</text>
+            <text x={X(2.4)} y={Y(s1[2] + B[2] / 2) + 4} fontSize="15" fontWeight="900" fill="#08202c">②</text>
+            <text x={X(3.55)} y={Y(s2[3] + C[3] / 2) + 4} fontSize="15" fontWeight="900" fill="#05281c">③</text>
+          </svg>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {(b.items || []).map((it, k) => (
+              <div key={k} className="flex gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                <i className="w-1.5 rounded-full shrink-0" style={{ background: cols[k] }} />
+                <div className="min-w-0">
+                  <b className="block text-sm text-white">{'①②③'[k]} {it.name}</b>
+                  <span className="block mt-0.5 text-[12.5px] leading-relaxed text-white/60">{it.desc}</span>
+                  {it.link && <em className="not-italic inline-block mt-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300">{it.link}</em>}
+                </div>
+              </div>
+            ))}
+          </div>
+          {b.note && <p className="mt-3 text-xs text-white/55">{b.note}</p>}
+        </KbPanel>
+      );
+    }
+    case 'source':
+      return <p className="text-[11px] text-white/35 leading-relaxed px-1">{b.text}</p>;
+    default:
+      return null;
+  }
+};
+
+// --- 新人專區：6 個分類的教材 ＋ 名詞認識（內容來自 trainingGuide.js，和知識庫同一份）---
+const NB_GLOSS_STYLE = {
+  '職級與組織': { icon: 'users', desc: '團隊架構、職級與角色。', cls: 'from-amber-500/25 via-amber-900/10 to-transparent border-amber-400/30', chip: 'bg-amber-400/15 text-amber-200', ic: 'bg-amber-400/15 text-amber-300' },
+  '銷售流程': { icon: 'chart', desc: '從約訪到成交，銷售流程的用語。', cls: 'from-sky-500/25 via-sky-900/10 to-transparent border-sky-400/30', chip: 'bg-sky-400/15 text-sky-200', ic: 'bg-sky-400/15 text-sky-300' },
+  '保單與保險': { icon: 'shield', desc: '保單、保障與核保相關用語。', cls: 'from-emerald-500/25 via-emerald-900/10 to-transparent border-emerald-400/30', chip: 'bg-emerald-400/15 text-emerald-200', ic: 'bg-emerald-400/15 text-emerald-300' },
+  '業績與收入': { icon: 'money', desc: '業績、加權、FYC 與收入結構。', cls: 'from-violet-500/25 via-violet-900/10 to-transparent border-violet-400/30', chip: 'bg-violet-400/15 text-violet-200', ic: 'bg-violet-400/15 text-violet-300' },
+  '活動量與管理': { icon: 'calendar', desc: '活動量、轉換率與競賽、專案。', cls: 'from-rose-500/25 via-rose-900/10 to-transparent border-rose-400/30', chip: 'bg-rose-400/15 text-rose-200', ic: 'bg-rose-400/15 text-rose-300' },
+  '增員與考試': { icon: 'userplus', desc: '增員、考試、登錄與委任。', cls: 'from-indigo-500/25 via-indigo-900/10 to-transparent border-indigo-400/30', chip: 'bg-indigo-400/15 text-indigo-200', ic: 'bg-indigo-400/15 text-indigo-300' },
+};
+const NB_GROUP_STYLE = ['amber', 'sky', 'emerald', 'violet', 'rose', 'indigo'];
+const NB_GROUP_CLS = {
+  amber: 'from-amber-500/25 via-amber-900/10 to-transparent border-amber-400/30',
+  sky: 'from-sky-500/25 via-sky-900/10 to-transparent border-sky-400/30',
+  emerald: 'from-emerald-500/25 via-emerald-900/10 to-transparent border-emerald-400/30',
+  violet: 'from-violet-500/25 via-violet-900/10 to-transparent border-violet-400/30',
+  rose: 'from-rose-500/25 via-rose-900/10 to-transparent border-rose-400/30',
+  indigo: 'from-indigo-500/25 via-indigo-900/10 to-transparent border-indigo-400/30',
+};
+const NB_GROUP_IC = {
+  amber: 'bg-amber-400/15 text-amber-300', sky: 'bg-sky-400/15 text-sky-300', emerald: 'bg-emerald-400/15 text-emerald-300',
+  violet: 'bg-violet-400/15 text-violet-300', rose: 'bg-rose-400/15 text-rose-300', indigo: 'bg-indigo-400/15 text-indigo-300',
+};
+const NB_GROUP_CHIP = {
+  amber: 'bg-amber-400/15 text-amber-200', sky: 'bg-sky-400/15 text-sky-200', emerald: 'bg-emerald-400/15 text-emerald-200',
+  violet: 'bg-violet-400/15 text-violet-200', rose: 'bg-rose-400/15 text-rose-200', indigo: 'bg-indigo-400/15 text-indigo-200',
+};
+
+const NewbieZone = ({ loggedInUser, onGo }) => {
+  const readKey = `jf_newbie_read_${loggedInUser?.id || 'anon'}`;
+  const [read, setRead] = useState(() => { try { return JSON.parse(localStorage.getItem(readKey) || '[]'); } catch (e) { return []; } });
+  const [view, setView] = useState({ name: 'home' }); // home | cat | article | gloss | glossCat | glossAll
+  const [q, setQ] = useState('');
+  const topRef = useRef(null);
+  const saveRead = (list) => { setRead(list); try { localStorage.setItem(readKey, JSON.stringify(list)); } catch (e) {} };
+  const go = (v) => { setView(v); setQ(''); setTimeout(() => { try { topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 20); };
+
+  const flat = useMemo(() => NB_GROUPS.flatMap(g => NB_GUIDES.filter(a => a.group === g.key).sort((x, y) => x.order - y.order)), []);
+  const doneCount = flat.filter(a => read.includes(a.id)).length;
+  const pct = flat.length ? Math.round(doneCount / flat.length * 100) : 0;
+  const allTerms = useMemo(() => NB_GLOSSARY.flatMap(g => g.items.map(i => ({ ...i, cat: g.cat }))), []);
+  const toggleRead = (id) => saveRead(read.includes(id) ? read.filter(x => x !== id) : [...read, id]);
+
+  const Back = ({ to, label }) => (
+    <button onClick={() => go(to)} className="inline-flex items-center gap-1 text-sm font-bold text-amber-300 hover:text-amber-200 py-1"><ChevronLeft size={16} />{label}</button>
+  );
+  const SearchBox = ({ placeholder }) => (
+    <div className="flex items-center gap-2 h-12 px-4 rounded-2xl border border-white/10 bg-white/[0.04] focus-within:border-amber-400/50">
+      <Search size={18} className="text-white/50 shrink-0" />
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-white/35" />
+      {q && <button onClick={() => setQ('')} className="text-white/40 hover:text-white"><X size={16} /></button>}
+    </div>
+  );
+  const TermCard = ({ t, showCat }) => (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
+      <div className="flex items-center gap-2 flex-wrap"><b className="text-[15px] text-white">{t.term}</b>{showCat && <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-white/60">{t.cat}</span>}</div>
+      <p className="mt-1 text-[13px] leading-relaxed text-white/70">{t.def}</p>
+    </div>
+  );
+  const matchTerms = (list) => { const k = q.trim().toLowerCase(); return k ? list.filter(t => (t.term + t.def).toLowerCase().includes(k)) : list; };
+
+  let body = null;
+  if (view.name === 'home') {
+    const next = flat.find(a => !read.includes(a.id));
+    body = (
+      <div className="space-y-4">
+        <div className="rounded-3xl border border-amber-400/25 bg-gradient-to-br from-amber-500/15 via-white/[0.03] to-transparent p-5">
+          <div className="flex items-start gap-3">
+            <span className="w-11 h-11 rounded-2xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0"><GraduationCap size={24} /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xl font-bold text-white">新人專區</h2>
+              <p className="text-[13px] text-white/60 mt-0.5">加入極豐，從這裡開始你的成長旅程。</p>
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-3">
+            <div className="flex-1 h-2.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300" style={{ width: `${pct}%` }} /></div>
+            <span className="text-xs font-bold text-amber-300 tabular-nums whitespace-nowrap">已讀 {doneCount} / {flat.length}</span>
+          </div>
+          {next ? (
+            <button onClick={() => go({ name: 'article', id: next.id })} className="mt-3 w-full flex items-center gap-3 rounded-2xl bg-black/20 border border-white/10 px-4 py-3 text-left hover:border-amber-400/40 transition">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-black shrink-0">{doneCount ? '接著讀' : '從這裡開始'}</span>
+              <span className="flex-1 min-w-0 text-sm font-semibold text-white truncate">{kbShortTitle(next.title)}</span>
+              <ChevronRight size={18} className="text-amber-300 shrink-0" />
+            </button>
+          ) : <p className="mt-3 text-sm text-emerald-300 font-semibold">全部讀完了，之後有問題隨時回來查。</p>}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {NB_GROUPS.map((g, i) => {
+            const list = flat.filter(a => a.group === g.key);
+            const d = list.filter(a => read.includes(a.id)).length;
+            const c = NB_GROUP_STYLE[i % NB_GROUP_STYLE.length];
+            return (
+              <button key={g.key} onClick={() => go({ name: 'cat', key: g.key })} className={`group relative overflow-hidden text-left rounded-3xl border bg-gradient-to-br ${NB_GROUP_CLS[c]} p-5 min-h-[150px] hover:-translate-y-0.5 transition`}>
+                <div className="flex items-start gap-3">
+                  <span className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${NB_GROUP_IC[c]}`}><KbIcon name={g.icon} size={24} /></span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-bold text-white leading-snug">{g.key}</h3>
+                    <span className={`inline-block mt-1.5 text-[11px] px-2.5 py-0.5 rounded-full ${NB_GROUP_CHIP[c]}`}>共 {list.length} 篇 · 已讀 {d}</span>
+                  </div>
+                  <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center shrink-0 group-hover:bg-white/20"><ArrowRight size={16} className="text-white" /></span>
+                </div>
+                <p className="mt-3 text-[13px] text-white/65 leading-relaxed pr-10">{g.desc}</p>
+                <span className="absolute -right-3 -bottom-3 opacity-[0.07] text-white pointer-events-none"><KbIcon name={g.icon} size={92} /></span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button onClick={() => go({ name: 'gloss' })} className="w-full flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-left hover:border-amber-400/40 transition">
+          <span className="w-12 h-12 rounded-2xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0"><BookOpen size={22} /></span>
+          <span className="flex-1 min-w-0"><b className="block text-base text-white">名詞認識</b><span className="text-[13px] text-white/55">{allTerms.length} 個新人常聽到的名詞，依主題分類，也能搜尋。</span></span>
+          <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center shrink-0"><ArrowRight size={16} className="text-white" /></span>
+        </button>
+      </div>
+    );
+  } else if (view.name === 'cat') {
+    const g = NB_GROUPS.find(x => x.key === view.key);
+    const list = flat.filter(a => a.group === view.key);
+    body = (
+      <div className="space-y-4">
+        <Back to={{ name: 'home' }} label="新人專區" />
+        <div><h2 className="text-xl font-bold text-white flex items-center gap-2">{g && <KbIcon name={g.icon} size={20} className="text-amber-300" />}{view.key}</h2><p className="text-[13px] text-white/55 mt-1">{g?.desc}</p></div>
+        <div className="space-y-2.5">
+          {list.map(a => (
+            <button key={a.id} onClick={() => go({ name: 'article', id: a.id })} className="w-full text-left flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5 hover:border-amber-400/40 transition">
+              <span className={`mt-1 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${read.includes(a.id) ? 'bg-amber-400 border-amber-400 text-black' : 'border-white/30'}`}>{read.includes(a.id) && <Check size={12} strokeWidth={3} />}</span>
+              <span className="min-w-0 flex-1"><b className="block text-[15px] text-white leading-snug">{kbShortTitle(a.title)}</b><span className="block text-[13px] text-white/55 mt-1 leading-relaxed">{a.summary}</span></span>
+              <ChevronRight size={18} className="text-white/30 mt-1 shrink-0" />
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  } else if (view.name === 'article') {
+    const a = flat.find(x => x.id === view.id) || flat[0];
+    const i = flat.indexOf(a);
+    const isRead = read.includes(a.id);
+    body = (
+      <article className="space-y-4 min-w-0">
+        <Back to={{ name: 'cat', key: a.group }} label={a.group} />
+        <div>
+          <div className="flex flex-wrap gap-1.5 text-[11px]"><span className="px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-200 font-bold">{kbTitleTag(a.title)}</span><span className="px-2 py-0.5 rounded-full bg-white/10 text-white/60">{a.group}</span><span className="px-2 py-0.5 rounded-full bg-white/10 text-white/60">{i + 1} / {flat.length}</span>{isRead && <span className="px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300">已讀</span>}</div>
+          <h2 className="mt-2 text-2xl font-bold text-white leading-snug">{kbShortTitle(a.title)}</h2>
+          {a.summary && <p className="mt-1.5 text-sm text-white/60 leading-relaxed">{a.summary}</p>}
+        </div>
+        <div className="space-y-4">{a.blocks.map((b, k) => <KbBlock key={k} b={b} />)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <button onClick={() => toggleRead(a.id)} className={`h-11 px-5 rounded-2xl text-sm font-bold transition ${isRead ? 'border border-white/15 text-white/80 hover:bg-white/5' : 'bg-gradient-to-b from-amber-300 to-amber-500 text-black'}`}>{isRead ? '取消已讀' : '✓ 標記已讀'}</button>
+          <div className="flex gap-2">
+            <button disabled={i <= 0} onClick={() => go({ name: 'article', id: flat[i - 1].id })} className="h-11 px-4 rounded-2xl border border-white/15 text-sm text-white disabled:opacity-30">‹ 上一篇</button>
+            <button disabled={i >= flat.length - 1} onClick={() => { if (!isRead) saveRead([...read, a.id]); go({ name: 'article', id: flat[i + 1].id }); }} className="h-11 px-4 rounded-2xl border border-white/15 text-sm text-white disabled:opacity-30">下一篇 ›</button>
+          </div>
+        </div>
+      </article>
+    );
+  } else if (view.name === 'gloss') {
+    const found = q.trim() ? matchTerms(allTerms) : null;
+    body = (
+      <div className="space-y-4">
+        <Back to={{ name: 'home' }} label="新人專區" />
+        <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-amber-900/30 via-white/[0.03] to-transparent p-5 space-y-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap"><h2 className="text-2xl font-bold text-white">名詞認識</h2><span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-400 text-black"><BookOpen size={12} />分類總覽</span></div>
+            <p className="text-[13px] text-white/60 mt-1.5">依主題分類，快速找到需要的名詞與說明。</p>
+          </div>
+          <SearchBox placeholder="搜尋名詞，例如 FYC、契撤、直轄" />
+        </div>
+        {found ? (
+          <div className="space-y-2.5">
+            <p className="text-xs text-white/50">找到 {found.length} 個</p>
+            {found.map(t => <TermCard key={t.term} t={t} showCat />)}
+            {!found.length && <p className="py-10 text-center text-sm text-white/40">沒有符合的名詞</p>}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {NB_GLOSSARY.map(g => {
+                const st = NB_GLOSS_STYLE[g.cat] || NB_GLOSS_STYLE['職級與組織'];
+                return (
+                  <button key={g.cat} onClick={() => go({ name: 'glossCat', key: g.cat })} className={`group relative overflow-hidden text-left rounded-3xl border bg-gradient-to-br ${st.cls} p-5 min-h-[150px] hover:-translate-y-0.5 transition`}>
+                    <div className="flex items-start gap-3">
+                      <span className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${st.ic}`}><KbIcon name={st.icon} size={24} /></span>
+                      <div className="min-w-0 flex-1"><h3 className="text-lg font-bold text-white leading-snug">{g.cat}</h3><span className={`inline-block mt-1.5 text-[11px] px-2.5 py-0.5 rounded-full ${st.chip}`}>共 {g.items.length} 個名詞</span></div>
+                      <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center shrink-0 group-hover:bg-white/20"><ArrowRight size={16} className="text-white" /></span>
+                    </div>
+                    <p className="mt-3 text-[13px] text-white/65 leading-relaxed pr-10">{st.desc}</p>
+                    <span className="absolute -right-3 -bottom-3 opacity-[0.07] text-white pointer-events-none"><KbIcon name={st.icon} size={92} /></span>
+                  </button>
+                );
+              })}
+            </div>
+            <button onClick={() => go({ name: 'glossAll' })} className="w-full flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-left hover:border-amber-400/40 transition">
+              <span className="w-12 h-12 rounded-2xl bg-white/10 text-white/80 flex items-center justify-center shrink-0"><ListIcon size={22} /></span>
+              <span className="flex-1 min-w-0"><b className="block text-base text-white">全部名詞一覽</b><span className="text-[13px] text-white/55">快速瀏覽所有名詞（共 {allTerms.length} 個）</span></span>
+              <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center shrink-0"><ArrowRight size={16} className="text-white" /></span>
+            </button>
+          </>
+        )}
+      </div>
+    );
+  } else if (view.name === 'glossCat' || view.name === 'glossAll') {
+    const isAll = view.name === 'glossAll';
+    const list = isAll ? allTerms : (NB_GLOSSARY.find(g => g.cat === view.key)?.items || []).map(i => ({ ...i, cat: view.key }));
+    const shown = matchTerms(list);
+    body = (
+      <div className="space-y-4">
+        <Back to={{ name: 'gloss' }} label="名詞認識" />
+        <div><h2 className="text-xl font-bold text-white">{isAll ? '全部名詞一覽' : view.key}</h2><p className="text-[13px] text-white/55 mt-1">共 {list.length} 個名詞</p></div>
+        <SearchBox placeholder="在這一頁搜尋" />
+        <div className="space-y-2.5">
+          {shown.map(t => <TermCard key={t.term} t={t} showCat={isAll} />)}
+          {!shown.length && <p className="py-10 text-center text-sm text-white/40">沒有符合的名詞</p>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={topRef} className="max-w-5xl mx-auto animate-fade-in pb-28 md:pb-12 scroll-mt-20">
+      {body}
+    </div>
+  );
+};
+
+const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMode, onGo }) => {
   const [articles, setArticles] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState('');
-  const [filterCategory, setFilterCategory] = useState('');
-  const [viewingArticle, setViewingArticle] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState({});
+  const readerRef = useRef(null);
   const [editingArticle, setEditingArticle] = useState(null);
   const [isAdding, setIsAdding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -9357,17 +9518,57 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
 
   const isManager = isManagerViewer || (loggedInUser && MANAGER_RANKS.includes(loggedInUser.role));
 
+  // 新人訓練教材直接寫在程式裡（trainingGuide.js），不用匯入；資料庫裡舊版 training- 文章一律不顯示
+  const allArticles = useMemo(() => {
+    const builtin = NB_GUIDES.map(t => ({
+      id: t.id, title: t.title, category: t.category, group: t.group, order: t.order, summary: t.summary || '',
+      content: nbGuideToText(t), blocksJson: JSON.stringify(t.blocks), managerOnly: false, isStatic: true, updatedAt: '2026-12-08T00:00:00.000Z'
+    }));
+    return [...articles.filter(a => !(a.category === '新人訓練' && String(a.id).startsWith('training-'))), ...builtin];
+  }, [articles]);
+
   const visibleArticles = useMemo(() => {
-    return articles.filter(a => {
+    return allArticles.filter(a => {
       if (a.managerOnly && !isManager) return false;
-      const matchSearch = !search || a.title.includes(search) || (a.content || '').includes(search);
-      const matchCategory = !filterCategory || a.category === filterCategory;
-      return matchSearch && matchCategory;
+      return !search || (a.title || '').includes(search) || (a.content || '').includes(search);
     }).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  }, [articles, search, filterCategory, isManager]);
+  }, [allArticles, search, isManager]);
+
+  // 左側目錄：分類 →（新人訓練再分組）→ 文章
+  const kbTree = useMemo(() => {
+    const cats = [];
+    KB_CATEGORIES.forEach(cat => {
+      const list = visibleArticles.filter(a => a.category === cat);
+      if (!list.length) return;
+      if (cat === '新人訓練') {
+        const byOrder = (x, y) => (x.order || 0) - (y.order || 0);
+        const groups = KB_TRAINING_GROUPS.map(g => ({ name: g, items: list.filter(a => a.group === g).sort(byOrder) })).filter(g => g.items.length);
+        const rest = list.filter(a => !KB_TRAINING_GROUPS.includes(a.group));
+        if (rest.length) groups.push({ name: '其他', items: rest });
+        cats.push({ name: cat, groups, count: list.length });
+      } else {
+        cats.push({ name: cat, groups: [{ name: '', items: list }], count: list.length });
+      }
+    });
+    const known = new Set(KB_CATEGORIES);
+    const others = visibleArticles.filter(a => !known.has(a.category));
+    if (others.length) cats.push({ name: '其他', groups: [{ name: '', items: others }], count: others.length });
+    return cats;
+  }, [visibleArticles]);
+  const kbFlat = useMemo(() => kbTree.flatMap(c => c.groups.flatMap(g => g.items)), [kbTree]);
+  const selected = useMemo(() => kbFlat.find(a => a.id === selectedId) || kbFlat[0] || null, [kbFlat, selectedId]);
+  const selectedBlocks = useMemo(() => {
+    if (!selected || !selected.blocksJson) return null;
+    try { const v = JSON.parse(selected.blocksJson); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+  }, [selected]);
+  const selectedIdx = selected ? kbFlat.findIndex(a => a.id === selected.id) : -1;
+  const pickArticle = (id) => {
+    setSelectedId(id); setNavOpen(false);
+    setTimeout(() => { try { readerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 30);
+  };
 
   const openAdd = () => { setForm(emptyForm); setIsAdding(true); };
-  const openEdit = (a) => { setEditingArticle(a); setForm({ title: a.title, category: a.category, content: a.content, managerOnly: !!a.managerOnly }); setViewingArticle(null); };
+  const openEdit = (a) => { setEditingArticle(a); setForm({ title: a.title, category: a.category, content: a.content, managerOnly: !!a.managerOnly }); };
 
   const handleSave = async () => {
     if (!form.title.trim() || !loggedInUser) return;
@@ -9405,29 +9606,9 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
     } catch (e) { console.error(e); setImportMsg('匯入失敗，請稍後再試'); } finally { setImporting(false); }
   };
 
-  const handleImportTraining = async () => {
-    if (!loggedInUser || importing) return;
-    setImporting(true); setImportMsg('');
-    try {
-      const { TRAINING_ARTICLES } = await import('./trainingKB.js');
-      const now = new Date().toISOString();
-      const batch = writeBatch(db);
-      TRAINING_ARTICLES.forEach((t, i) => {
-        const existing = articles.find(x => x.id === t.id);
-        batch.set(doc(db, 'knowledge_articles', t.id), {
-          title: t.title, category: t.category, content: t.content, managerOnly: false,
-          authorId: loggedInUser.id, authorName: loggedInUser.name,
-          createdAt: existing?.createdAt || now, updatedAt: new Date(Date.now() - i * 1000).toISOString()
-        });
-      });
-      await batch.commit();
-      setImportMsg(`已匯入 ${TRAINING_ARTICLES.length} 篇新人訓練文章`);
-    } catch (e) { console.error(e); setImportMsg('匯入失敗，請稍後再試'); } finally { setImporting(false); }
-  };
-
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
-    try { await deleteDoc(doc(db, 'knowledge_articles', deleteTarget)); setDeleteTarget(null); setViewingArticle(null); } catch (e) { console.error(e); }
+    try { await deleteDoc(doc(db, 'knowledge_articles', deleteTarget)); setDeleteTarget(null); setSelectedId(null); } catch (e) { console.error(e); }
   };
 
   const kbTabs = (
@@ -9469,15 +9650,10 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="hidden md:block text-2xl sm:text-3xl font-bold text-gray-900">知識庫</h2>
-          <p className="text-xs sm:text-sm text-gray-400 md:mt-1">共 {articles.length} 篇文章</p>
+          <p className="text-xs sm:text-sm text-gray-400 md:mt-1">共 {allArticles.length} 篇文章</p>
           <div className="mt-3">{kbTabs}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isManager && (
-            <button onClick={handleImportTraining} disabled={importing} className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg font-bold text-xs sm:text-sm transition disabled:opacity-50">
-              {importing ? <Loader2 className="animate-spin" size={14} /> : <BookOpen size={14} />} 匯入新人訓練教材
-            </button>
-          )}
           {isManager && (
             <button onClick={handleImportBonus} disabled={importing} className="flex items-center gap-1.5 bg-violet-500 hover:bg-violet-600 text-white px-4 py-2 rounded-lg font-bold text-xs sm:text-sm transition disabled:opacity-50">
               {importing ? <Loader2 className="animate-spin" size={14} /> : <Award size={14} />} 匯入獎金制度
@@ -9488,58 +9664,101 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
       </div>
       {importMsg && <p className="text-xs font-bold text-amber-600">{importMsg}</p>}
 
-      <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <input type="text" placeholder="搜尋標題或內容..." className="flex-1 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm outline-none focus:border-indigo-500" value={search} onChange={e => setSearch(e.target.value)} />
-        </div>
-        <div className="flex flex-wrap gap-1.5 mt-3">
-          <button onClick={() => setFilterCategory('')} className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${!filterCategory ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>全部</button>
-          {KB_CATEGORIES.map(cat => (
-            <button key={cat} onClick={() => setFilterCategory(cat)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${filterCategory === cat ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{cat}</button>
-          ))}
-        </div>
-      </Card>
+      <div className="rounded-2xl border border-white/10 bg-[#0b1220] text-white overflow-hidden md:flex md:min-h-[32rem]">
+        {/* 手機：目錄開關 */}
+        <button onClick={() => setNavOpen(o => !o)} className="md:hidden w-full flex items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-white border-b border-white/10 bg-white/[0.04]">
+          <span className="truncate">{selected ? kbShortTitle(selected.title) : '目錄'}</span>
+          <span className="flex items-center gap-1 text-xs text-white/50 shrink-0">目錄 <ChevronDown size={14} className={`transition ${navOpen ? 'rotate-180' : ''}`} /></span>
+        </button>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visibleArticles.map(a => (
-          <Card key={a.id} onClick={() => setViewingArticle(a)} className="p-5 cursor-pointer hover:shadow-lg transition-all">
-            <div className="flex items-center gap-1.5 mb-3">
-              <span className="px-2 py-1 rounded text-[10px] font-bold bg-indigo-50 text-indigo-600">{a.category}</span>
-              {a.managerOnly && <span className="px-2 py-1 rounded text-[10px] font-bold bg-amber-50 text-amber-600">主管專區</span>}
+        {/* 左側目錄 */}
+        <aside className={`${navOpen ? 'block' : 'hidden'} md:block md:w-72 md:shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-black/20`}>
+          <div className="p-3">
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
+              <input type="text" placeholder="搜尋標題或內容..." value={search} onChange={e => setSearch(e.target.value)} className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white/[0.06] border border-white/10 text-sm text-white placeholder-white/35 outline-none focus:border-amber-300/60" />
             </div>
-            <h3 className="text-base font-bold text-gray-900 line-clamp-2">{a.title}</h3>
-            <p className="text-xs text-gray-400 mt-2 line-clamp-2">{(a.content || '').slice(0, 60)}</p>
-            <p className="text-[10px] text-gray-300 mt-3">{a.authorName} · {(a.updatedAt || '').slice(0, 10)}</p>
-          </Card>
-        ))}
-        {loaded && visibleArticles.length === 0 && (
-          <div className="col-span-full text-center py-16 text-gray-400">
-            {articles.length === 0 ? '還沒有任何文章，點右上角「新增文章」開始建立' : '沒有符合條件的文章'}
           </div>
-        )}
-      </div>
+          <nav className="px-2 pb-3 space-y-1 md:max-h-[calc(100vh-14rem)] overflow-y-auto">
+            {kbTree.map(c => {
+              const open = !!search || !collapsed[c.name];
+              return (
+                <div key={c.name}>
+                  <button onClick={() => setCollapsed(p => ({ ...p, [c.name]: !p[c.name] }))} className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-sm font-bold text-white hover:bg-white/[0.06] transition">
+                    <span className="flex items-center gap-2 min-w-0"><GraduationCap size={14} className="text-amber-300 shrink-0" /><span className="truncate">{c.name}</span></span>
+                    <span className="flex items-center gap-1.5 shrink-0 text-[11px] font-normal text-white/40">{c.count}<ChevronDown size={14} className={`transition ${open ? '' : '-rotate-90'}`} /></span>
+                  </button>
+                  {open && c.groups.map(g => (
+                    <div key={g.name} className="mt-0.5">
+                      {g.name && <p className="px-3 pt-2 pb-1 text-[11px] font-bold tracking-wider text-white/40">{g.name}</p>}
+                      {g.items.map(a => {
+                        const active = selected && selected.id === a.id;
+                        return (
+                          <button key={a.id} onClick={() => pickArticle(a.id)} className={`w-full text-left flex items-start gap-2 pl-4 pr-2.5 py-2 rounded-lg text-[13px] leading-snug transition ${active ? 'bg-amber-400/15 text-amber-200 font-bold' : 'text-white/65 hover:bg-white/[0.06] hover:text-white'}`}>
+                            <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${active ? 'bg-amber-300' : 'bg-white/25'}`} />
+                            <span className="min-w-0">{kbShortTitle(a.title)}{a.managerOnly && <span className="ml-1.5 text-[10px] text-amber-300/80">主管</span>}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+            {loaded && kbTree.length === 0 && (
+              <p className="px-3 py-8 text-center text-xs text-white/40">{allArticles.length === 0 ? '還沒有任何文章' : '沒有符合條件的文章'}</p>
+            )}
+          </nav>
+        </aside>
 
-      {viewingArticle && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl animate-scale-up max-h-[85vh] overflow-y-auto">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-start">
-              <div>
-                <span className="px-2 py-1 rounded text-[10px] font-bold bg-indigo-50 text-indigo-600">{viewingArticle.category}</span>
-                <h3 className="text-xl font-bold text-gray-900 mt-2">{viewingArticle.title}</h3>
-                <p className="text-[10px] text-gray-400 mt-1">{viewingArticle.authorName} · {(viewingArticle.updatedAt || '').slice(0, 10)}</p>
+        {/* 右側閱讀區 */}
+        <main ref={readerRef} className="flex-1 min-w-0 p-4 sm:p-7 scroll-mt-4">
+          {!selected ? (
+            <div className="py-20 text-center text-sm text-white/40">
+              {allArticles.length === 0 ? '還沒有任何文章，點右上角「新增文章」開始建立' : '請從左側目錄選擇文章'}
+            </div>
+          ) : (
+            <article className="max-w-4xl">
+              <div className="flex items-center flex-wrap gap-1 text-xs text-white/40">
+                <span>知識庫</span><ChevronRight size={12} /><span>{selected.category}</span>
+                {selected.group && <><ChevronRight size={12} /><span>{selected.group}</span></>}
               </div>
-              <button onClick={() => setViewingArticle(null)} className="p-1 hover:bg-gray-100 rounded-full shrink-0"><X size={20} /></button>
-            </div>
-            <div className="p-6">
-              <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{viewingArticle.content}</p>
-            </div>
-            <div className="p-6 pt-0 flex gap-2">
-              <button onClick={() => openEdit(viewingArticle)} className="flex items-center gap-1.5 text-indigo-600 hover:text-indigo-700 text-sm font-bold"><Edit3 size={14} /> 編輯</button>
-              <button onClick={() => setDeleteTarget(viewingArticle.id)} className="flex items-center gap-1.5 text-red-500 hover:text-red-600 text-sm font-bold"><Trash2 size={14} /> 刪除</button>
-            </div>
-          </div>
-        </div>
-      )}
+              {selected.category === '新人訓練' && onGo && (
+                <button onClick={() => onGo('newbie')} className="mt-3 w-full sm:w-auto flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2 text-left text-[13px] text-amber-200 hover:bg-amber-400/15 transition">
+                  <GraduationCap size={15} className="shrink-0" /><span>這篇也在「新人專區」，新人可以照順序讀並記錄進度</span><ChevronRight size={14} className="shrink-0" />
+                </button>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {kbTitleTag(selected.title) && <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[11px] font-bold">{kbTitleTag(selected.title)}</span>}
+                {selected.group && <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-white/70 text-[11px] font-bold">{selected.group}</span>}
+                {selected.managerOnly && <span className="px-2.5 py-0.5 rounded-full bg-violet-400/20 text-violet-300 text-[11px] font-bold">主管專區</span>}
+              </div>
+              <h3 className="mt-3 text-2xl sm:text-3xl font-bold text-white leading-tight">{kbShortTitle(selected.title)}</h3>
+              {selected.summary && <p className="mt-2 text-sm text-white/55 leading-relaxed">{selected.summary}</p>}
+              <p className="mt-2 text-xs text-white/35">{selected.authorName} · 更新於 {(selected.updatedAt || '').slice(0, 10)}</p>
+
+              <div className="mt-5">
+                {selectedBlocks ? (
+                  <div className="space-y-4">{selectedBlocks.map((b, i) => <KbBlock key={i} b={b} />)}</div>
+                ) : (
+                  <KbPanel><p className="text-sm text-white/80 whitespace-pre-wrap leading-relaxed">{selected.content}</p></KbPanel>
+                )}
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex gap-4">
+                  {!selectedBlocks && <button onClick={() => openEdit(selected)} className="flex items-center gap-1.5 text-amber-300 hover:text-amber-200 text-sm font-bold"><Edit3 size={14} /> 編輯</button>}
+                  {isManager && !selected.isStatic && <button onClick={() => setDeleteTarget(selected.id)} className="flex items-center gap-1.5 text-red-400 hover:text-red-300 text-sm font-bold"><Trash2 size={14} /> 刪除</button>}
+                </div>
+                <div className="flex gap-2">
+                  <button disabled={selectedIdx <= 0} onClick={() => pickArticle(kbFlat[selectedIdx - 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed"><ChevronLeft size={14} /> 上一篇</button>
+                  <button disabled={selectedIdx < 0 || selectedIdx >= kbFlat.length - 1} onClick={() => pickArticle(kbFlat[selectedIdx + 1].id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.07] text-xs font-bold text-white/80 hover:bg-white/[0.12] disabled:opacity-30 disabled:cursor-not-allowed">下一篇 <ChevronRight size={14} /></button>
+                </div>
+              </div>
+            </article>
+          )}
+        </main>
+      </div>
 
       {(isAdding || editingArticle) && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
@@ -17825,6 +18044,7 @@ const App = () => {
   const [season, setSeason] = useState('H2'); 
   const [team, setTeam] = useState([]);
   const [allTeam, setAllTeam] = useState([]);
+  const loginPool = useMemo(() => allTeam.filter(m => m.status !== 'resigned'), [allTeam]);
   const [records, setRecords] = useState([]);
   const [recruits, setRecruits] = useState([]);
   const [activities, setActivities] = useState([]); 
@@ -17963,7 +18183,7 @@ const App = () => {
       const saved = localStorage.getItem('jf_session');
       if (saved) {
         const { memberId, token } = JSON.parse(saved);
-        const member = team.find(t => t.id === memberId);
+        const member = loginPool.find(t => t.id === memberId);
         if (member && member.rememberToken && member.rememberToken === token) {
           setLoggedInUser(member);
         } else {
@@ -17972,7 +18192,7 @@ const App = () => {
       }
     } catch (e) { console.error(e); }
     setSessionChecked(true);
-  }, [teamLoaded, team, sessionChecked]);
+  }, [teamLoaded, allTeam, sessionChecked]);
 
   const handleLogout = () => {
     localStorage.removeItem('jf_session');
@@ -17982,9 +18202,9 @@ const App = () => {
   // 若管理者更新了目前登入者的資料（姓名/職級），同步更新畫面顯示
   useEffect(() => {
     if (!loggedInUser) return;
-    const fresh = team.find(t => t.id === loggedInUser.id);
+    const fresh = loginPool.find(t => t.id === loggedInUser.id);
     if (fresh) setLoggedInUser(prev => (prev && prev.name === fresh.name && prev.role === fresh.role) ? prev : { ...fresh, rememberToken: loggedInUser.rememberToken });
-  }, [team]);
+  }, [allTeam]);
 
   useEffect(() => {
     if (recruits.length === 0) return;
@@ -18092,12 +18312,13 @@ const App = () => {
           qualityTalentStartMonth: data.qualityTalentStartMonth || '',
           status: data.status || '',
           resignedDate: data.resignedDate || '',
-          successorId: data.successorId || ''
+          successorId: data.successorId || '',
+          preboarding: !!data.preboarding
         };
       });
       const sortedTeam = adaptedTeam.sort((a,b)=>a.id.localeCompare(b.id));
       setAllTeam(sortedTeam);
-      setTeam(sortedTeam.filter(m => m.status !== 'resigned'));
+      setTeam(sortedTeam.filter(m => m.status !== 'resigned' && !m.preboarding));
       setTeamLoaded(true);
     });
 
@@ -18192,7 +18413,7 @@ const App = () => {
     { id: 'team', label: '組織架構', icon: Users },
     { id: 'recruitment', label: '增員儀表板', icon: UserPlus },
     ...(isTeamScheduleViewer ? [{ id: 'interviews', label: '面談追蹤', icon: MessageSquare }] : []),
-    ...(isTeamScheduleViewer ? [{ id: 'recruitEvents', label: '增員活動', icon: Award }] : []),
+    { id: 'newbie', label: '新人專區', icon: GraduationCap },
     { id: 'wiki', label: '知識庫', icon: BookOpen },
     { id: 'training', label: '新人培訓', icon: ClipboardCheck },
     ...(loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) ? [{ id: 'settings', label: '競賽設定', icon: Settings }] : [])
@@ -18211,7 +18432,7 @@ const App = () => {
 
   // 尚未登入，顯示登入畫面（進入系統前必須先登入）
   if (!loggedInUser) {
-    return <LoginScreen team={team} onLogin={setLoggedInUser} />;
+    return <LoginScreen team={loginPool} onLogin={setLoggedInUser} />;
   }
 
   return (
@@ -18280,8 +18501,8 @@ const App = () => {
         {activeTab === 'team' && <OrgChart team={team} allTeam={allTeam} recruits={recruits} records={records} activities={activities} />}
         {activeTab === 'recruitment' && <RecruitmentDashboard recruits={recruits} team={team} user={user} />}
         {activeTab === 'interviews' && isTeamScheduleViewer && <InterviewTrackerPage loggedInUser={loggedInUser} />}
-        {activeTab === 'recruitEvents' && isTeamScheduleViewer && <RecruitEventsPage loggedInUser={loggedInUser} recruits={recruits} />}
-        {(activeTab === 'wiki' || activeTab === 'guide') && <KnowledgeBase key={activeTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} />}
+        {(activeTab === 'wiki' || activeTab === 'guide') && <KnowledgeBase key={activeTab} onGo={setActiveTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} />}
+        {activeTab === 'newbie' && <NewbieZone loggedInUser={loggedInUser} />}
         {activeTab === 'training' && <TrainingChecklistPage team={team} />}
         {activeTab === 'settings' && loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) && <SettingsPage rankTargets={rankTargets} doubleAwardTargets={doubleAwardTargets} />}
       </main>
