@@ -110,6 +110,25 @@ import {
 // --- Firebase Imports ---
 import ProductCatalog from './ProductCatalog.jsx';
 
+// 單一頁面出錯時顯示錯誤訊息，不讓整個畫面變白
+class PageBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err) { console.error('頁面顯示失敗', err); }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="rounded-3xl border border-white/10 bg-white/[0.05] p-8 text-center text-white/75 text-sm space-y-3">
+          <p>這個頁面暫時無法顯示，重新整理一次通常就會恢復。</p>
+          <p className="text-[11px] text-white/40 break-all">{String((this.state.err && this.state.err.message) || this.state.err)}</p>
+          <button onClick={() => window.location.reload()} className="px-4 py-2 rounded-full bg-white text-gray-900 font-bold text-xs">重新整理</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // 商品大全若載入或顯示出錯，不要讓整頁變空白，改顯示提示與重新整理鈕
 class CatalogBoundary extends React.Component {
   constructor(props) { super(props); this.state = { err: null }; }
@@ -9342,7 +9361,7 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
 
       {(actCase || actDeal) && (
         <div className="fixed inset-0 z-[120] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6" onClick={closeAct}>
-          <div className="w-full md:max-w-md rounded-t-[28px] md:rounded-3xl bg-white text-gray-900 p-5 pb-8 md:pb-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+          <div className="w-full md:max-w-md max-h-[88dvh] md:max-h-[85vh] overflow-y-auto overscroll-contain rounded-t-[28px] md:rounded-3xl bg-white text-gray-900 p-5 pb-32 md:pb-5 shadow-2xl" style={{ WebkitOverflowScrolling: 'touch' }} onClick={e => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-gray-400">{actCase ? '受理中案件' : '商機'}</p>
@@ -10660,7 +10679,7 @@ const KnowledgeBase = ({ loggedInUser, isManagerViewer, team, records, initialMo
   const allArticles = useMemo(() => {
     const builtin = NB_GUIDES.map(t => ({
       id: t.id, title: t.title, category: t.category, group: t.group, order: t.order, summary: t.summary || '',
-      content: nbGuideToText(t) + (t.extraText ? '\n' + t.extraText : ''), blocksJson: JSON.stringify(t.blocks), managerOnly: false, isStatic: true, updatedAt: '2026-12-08T00:00:00.000Z'
+      content: (t.extraText ? (t.extraText + ' ' + JSON.stringify(t.blocks).replace(/[{}\[\]"]/g, ' ')) : (() => { try { return nbGuideToText(t); } catch (e) { return ''; } })()), blocksJson: JSON.stringify(t.blocks), managerOnly: false, isStatic: true, updatedAt: '2026-12-08T00:00:00.000Z'
     }));
     return [...articles.filter(a => !(a.category === '新人訓練' && String(a.id).startsWith('training-'))), ...builtin, ...KB_EXTRA];
   }, [articles]);
@@ -14374,116 +14393,6 @@ const BingoChallengePage = ({ loggedInUser, team, records, activities, recruits,
       </Card>
     </div>
 
-  );
-};
-
-// --- 新人培訓進度追蹤 ---
-const TRAINING_SECTIONS = [
-  { title: '第一週：基礎認識', items: [
-    { id: 'company_intro', label: '公司／組織介紹' },
-    { id: 'system_training', label: '系統操作教學（App怎麼用）' },
-    { id: 'compliance', label: '基本合規／法遵教育' }
-  ]},
-  { title: '第一個月：商品與技巧', items: [
-    { id: 'product_test', label: '商品知識測驗（各險種）' },
-    { id: 'pitch_practice', label: '話術演練（開發／約訪／面談）' },
-    { id: 'accompany_visit', label: '陪同拜訪（累積3次）' }
-  ]},
-  { title: '內外勤考核', items: [
-    { id: 'internal_test', label: '內部測驗通過' },
-    { id: 'registration_exam', label: '業務員登錄考試通過' }
-  ]},
-  { title: '第一季：實戰達標', items: [
-    { id: 'first_case', label: '首件保單完成' },
-    { id: 'premium_target', label: '累積保費達標' },
-    { id: 'activity_target', label: 'MEA活動量達基本門檻' }
-  ]},
-  { title: '持續發展', items: [
-    { id: 'recruit_training', label: '增員訓練' },
-    { id: 'advanced_training', label: '進階商品／法規教育' }
-  ]}
-];
-const TRAINING_ALL_ITEMS = TRAINING_SECTIONS.flatMap(s => s.items);
-
-const TrainingChecklistPage = ({ team }) => {
-  const [checklists, setChecklists] = useState({});
-  const [selectedMemberId, setSelectedMemberId] = useState(team[0]?.id || null);
-
-  useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'training_checklists'), (snap) => {
-      const map = {};
-      snap.docs.forEach(d => { map[d.id] = d.data(); });
-      setChecklists(map);
-    });
-    return () => unsub();
-  }, []);
-
-  const progress = (memberId) => {
-    const items = checklists[memberId]?.items || {};
-    const doneCount = TRAINING_ALL_ITEMS.filter(i => items[i.id]).length;
-    return Math.round((doneCount / TRAINING_ALL_ITEMS.length) * 100);
-  };
-
-  const toggleItem = async (memberId, itemId) => {
-    const current = checklists[memberId]?.items || {};
-    const next = { ...current, [itemId]: !current[itemId] };
-    try { await setDoc(doc(db, 'training_checklists', memberId), { items: next, updatedAt: new Date().toISOString() }, { merge: true }); } catch (e) { console.error(e); }
-  };
-
-  const selectedMember = team.find(m => m.id === selectedMemberId);
-  const selectedItems = checklists[selectedMemberId]?.items || {};
-
-  return (
-    <div className="max-w-5xl mx-auto space-y-6 animate-fade-in pb-12">
-      <div>
-        <h2 className="hidden md:block text-2xl sm:text-3xl font-bold text-gray-900">新人培訓進度</h2>
-        <p className="text-xs sm:text-sm text-gray-400 md:mt-1">追蹤每位同仁的訓練檢核表</p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="p-4 lg:col-span-1">
-          <p className="text-xs font-bold text-gray-400 uppercase mb-3">選擇同仁</p>
-          <div className="space-y-1.5 max-h-[600px] overflow-y-auto">
-            {team.map(m => {
-              const pct = progress(m.id);
-              return (
-                <button key={m.id} onClick={() => setSelectedMemberId(m.id)} className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-lg text-left transition ${selectedMemberId === m.id ? 'bg-indigo-50 border border-indigo-200' : 'hover:bg-gray-50'}`}>
-                  <span className="text-sm font-bold text-gray-800">{m.name}</span>
-                  <span className={`text-xs font-bold ${pct === 100 ? 'text-emerald-500' : 'text-gray-400'}`}>{pct}%</span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-
-        {selectedMember && (
-          <Card className="p-5 lg:col-span-2">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="font-bold text-gray-800">{selectedMember.name} 的訓練進度</h3>
-              <span className="text-lg font-bold text-indigo-600">{progress(selectedMemberId)}%</span>
-            </div>
-            <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden mb-6">
-              <div className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500" style={{ width: `${progress(selectedMemberId)}%` }}></div>
-            </div>
-            <div className="space-y-5">
-              {TRAINING_SECTIONS.map(section => (
-                <div key={section.title}>
-                  <p className="text-xs font-bold text-gray-400 uppercase mb-2">{section.title}</p>
-                  <div className="space-y-1.5">
-                    {section.items.map(item => (
-                      <label key={item.id} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-gray-50 cursor-pointer">
-                        <input type="checkbox" checked={!!selectedItems[item.id]} onChange={() => toggleItem(selectedMemberId, item.id)} className="w-4 h-4" />
-                        <span className={`text-sm ${selectedItems[item.id] ? 'text-gray-400 line-through' : 'text-gray-700'}`}>{item.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-      </div>
-    </div>
   );
 };
 
@@ -19750,7 +19659,6 @@ const App = () => {
     ...(isTeamScheduleViewer ? [{ id: 'interviews', label: '面談追蹤', icon: MessageSquare }] : []),
     { id: 'newbie', label: '新人專區', icon: GraduationCap },
     { id: 'wiki', label: '知識庫', icon: BookOpen },
-    { id: 'training', label: '新人培訓', icon: ClipboardCheck },
     ...(loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) ? [{ id: 'settings', label: '競賽設定', icon: Settings }] : [])
   ];
   // 手機版底部導覽列：只放最常用的4個 + 「更多」，其餘收進更多選單裡，才不會塞成一長排
@@ -19836,9 +19744,8 @@ const App = () => {
         {activeTab === 'team' && <OrgChart team={team} allTeam={allTeam} recruits={recruits} records={records} activities={activities} onDetail={() => setActiveTab('warroom')} />}
         {activeTab === 'recruitment' && <RecruitmentDashboard recruits={recruitsEff} team={team} user={user} />}
         {activeTab === 'interviews' && isTeamScheduleViewer && <InterviewTrackerPage loggedInUser={loggedInUser} />}
-        {(activeTab === 'wiki' || activeTab === 'guide') && <KnowledgeBase key={activeTab} onGo={setActiveTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} />}
+        {(activeTab === 'wiki' || activeTab === 'guide') && <PageBoundary key={activeTab}><KnowledgeBase key={activeTab} onGo={setActiveTab} initialMode={activeTab === 'guide' ? 'guide' : undefined} loggedInUser={loggedInUser} isManagerViewer={isTeamScheduleViewer} team={team} records={enrichedRecords} /></PageBoundary>}
         {activeTab === 'newbie' && <NewbieZone loggedInUser={loggedInUser} />}
-        {activeTab === 'training' && <TrainingChecklistPage team={team} />}
         {activeTab === 'settings' && loggedInUser && MANAGER_RANKS.includes(loggedInUser.role) && <SettingsPage rankTargets={rankTargets} doubleAwardTargets={doubleAwardTargets} />}
       </main>
 
