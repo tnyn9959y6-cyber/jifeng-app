@@ -7245,6 +7245,102 @@ const loadTesseract = () => new Promise((resolve, reject) => {
   sc.onerror = () => reject(new Error('辨識元件載入失敗，請確認網路'));
   document.head.appendChild(sc);
 });
+// ===== 瀏覽器內 PaddleOCR（onnxruntime-web）：偵測文字框＋辨識，回傳帶座標的文字 =====
+const PPOCR_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const PPOCR_MODELS = 'https://cdn.jsdelivr.net/npm/@gutenye/ocr-models@1.4.2/assets/';
+let _ppocrPromise = null;
+const loadScriptOnce = (src) => new Promise((resolve, reject) => {
+  const ex = document.querySelector(`script[data-src="${src}"]`);
+  if (ex) { if (ex.dataset.done) return resolve(); ex.addEventListener('load', () => resolve()); ex.addEventListener('error', () => reject(new Error('載入失敗：' + src))); return; }
+  const sc = document.createElement('script'); sc.src = src; sc.dataset.src = src;
+  sc.onload = () => { sc.dataset.done = '1'; resolve(); }; sc.onerror = () => reject(new Error('載入失敗：' + src));
+  document.head.appendChild(sc);
+});
+const ppocrLoad = (opts = {}) => {
+  if (_ppocrPromise) return _ppocrPromise;
+  const ortBase = opts.ortBase || PPOCR_ORT, modelBase = opts.modelBase || PPOCR_MODELS;
+  _ppocrPromise = (async () => {
+    await loadScriptOnce(ortBase + 'ort.min.js');
+    const ort = window.ort;
+    ort.env.wasm.wasmPaths = ortBase; ort.env.wasm.numThreads = 1;
+    const [det, rec, dictText] = await Promise.all([
+      ort.InferenceSession.create(modelBase + 'ch_PP-OCRv4_det_infer.onnx', { executionProviders: ['wasm'] }),
+      ort.InferenceSession.create(modelBase + 'ch_PP-OCRv4_rec_infer.onnx', { executionProviders: ['wasm'] }),
+      fetch(modelBase + 'ppocr_keys_v1.txt').then(r => r.text()),
+    ]);
+    return { ort, det, rec, dict: [...dictText.split('\n'), ' '] };
+  })().catch(e => { _ppocrPromise = null; throw e; });
+  return _ppocrPromise;
+};
+const _canvasOf = (src, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h); return { c, g }; };
+const _toBGRPlanes = (img, w, h) => { const out = new Float32Array(3 * w * h), n = w * h, d = img.data; for (let i = 0; i < n; i++) { out[i] = d[i * 4 + 2] / 255; out[n + i] = d[i * 4 + 1] / 255; out[2 * n + i] = d[i * 4] / 255; } return out; };
+const ppocrRun = async (P, bitmap, onProgress) => {
+  const { ort, det, rec, dict } = P;
+  const W0 = bitmap.width, H0 = bitmap.height;
+  const full = _canvasOf(bitmap, W0, H0);
+  const scale = Math.min(1, 1920 / Math.max(W0, H0));
+  const dw = Math.max(32, Math.ceil(W0 * scale / 32) * 32), dh = Math.max(32, Math.ceil(H0 * scale / 32) * 32);
+  const small = _canvasOf(full.c, dw, dh);
+  const dimg = small.g.getImageData(0, 0, dw, dh);
+  const dOut = await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', _toBGRPlanes(dimg, dw, dh), [1, 3, dh, dw]) });
+  const prob = dOut[det.outputNames[0]].data;
+  // 二值化＋連通區塊
+  const mask = new Uint8Array(dw * dh); for (let i = 0; i < mask.length; i++) mask[i] = prob[i] > 0.3 ? 1 : 0;
+  const boxes = [], stack = [];
+  for (let y0 = 0; y0 < dh; y0++) for (let x0 = 0; x0 < dw; x0++) {
+    if (mask[y0 * dw + x0] !== 1) continue;
+    let minx = x0, maxx = x0, miny = y0, maxy = y0, cnt = 0; stack.push(y0 * dw + x0); mask[y0 * dw + x0] = 2;
+    while (stack.length) {
+      const p = stack.pop(), x = p % dw, y = (p / dw) | 0; cnt++;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0 && mask[p - 1] === 1) { mask[p - 1] = 2; stack.push(p - 1); }
+      if (x < dw - 1 && mask[p + 1] === 1) { mask[p + 1] = 2; stack.push(p + 1); }
+      if (y > 0 && mask[p - dw] === 1) { mask[p - dw] = 2; stack.push(p - dw); }
+      if (y < dh - 1 && mask[p + dw] === 1) { mask[p + dw] = 2; stack.push(p + dw); }
+    }
+    const w = maxx - minx + 1, h = maxy - miny + 1;
+    if (cnt < 12 || w < 3 || h < 3) continue;
+    const d = (w * h * 1.5) / (2 * (w + h));
+    boxes.push({ x0: Math.max(0, (minx - d) / scale), y0: Math.max(0, (miny - d) / scale), x1: Math.min(W0, (maxx + 1 + d) / scale), y1: Math.min(H0, (maxy + 1 + d) / scale) });
+  }
+  boxes.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  const lines = [];
+  for (let bi = 0; bi < boxes.length; bi++) {
+    const b = boxes[bi], bw = Math.round(b.x1 - b.x0), bh = Math.round(b.y1 - b.y0);
+    if (bw < 4 || bh < 4) continue;
+    const crop = document.createElement('canvas'); crop.width = bw; crop.height = bh;
+    crop.getContext('2d').drawImage(full.c, b.x0, b.y0, bw, bh, 0, 0, bw, bh);
+    const rh = 48, rw = Math.max(16, Math.min(2000, Math.ceil(rh * bw / bh)));
+    const r = _canvasOf(crop, rw, rh);
+    const rimg = r.g.getImageData(0, 0, rw, rh);
+    const rOut = await rec.run({ [rec.inputNames[0]]: new ort.Tensor('float32', _toBGRPlanes(rimg, rw, rh), [1, 3, rh, rw]) });
+    const o = rOut[rec.outputNames[0]], T = o.dims[1], C = o.dims[2], dat = o.data;
+    let text = '', last = -1, conf = 0, n = 0;
+    for (let t = 0; t < T; t++) {
+      let best = 0, bv = -Infinity; for (let c = 0; c < C; c++) { const v = dat[t * C + c]; if (v > bv) { bv = v; best = c; } }
+      if (best !== 0 && best !== last) { text += dict[best - 1] || ''; conf += bv; n++; }
+      last = best;
+    }
+    if (text.trim()) lines.push({ t: text.trim(), x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, conf: n ? conf / n : 0 });
+    if (onProgress) onProgress(Math.round((bi + 1) / boxes.length * 100));
+  }
+  return lines;
+};
+
+const ZH_MAP = { 别: '別', 险: '險', 龄: '齡', 总: '總', 缴: '繳', 约: '約', 费: '費', 额: '額', 单: '單', 万: '萬', 种: '種', 选: '選', 择: '擇', 员: '員', 国: '國', 号: '號', 码: '碼', 业: '業', 寿: '壽', 优: '優', 护: '護', 币: '幣', 书: '書', 议: '議', 详: '詳', 户: '戶', 资: '資', 页: '頁', 医: '醫', 疗: '療', 术: '術', 关: '關', 联: '聯', 间: '間', 个: '個', 产: '產', 经: '經', 发: '發', 体: '體', 数: '數', 证: '證', 终: '終', 无: '無' };
+const normalizeZh = (str) => String(str || '').replace(/[\u4e00-\u9fff]/g, ch => ZH_MAP[ch] || ch);
+const NAME_MAP = { 黄: '黃', 张: '張', 陈: '陳', 刘: '劉', 吴: '吳', 郑: '鄭', 赵: '趙', 杨: '楊', 萧: '蕭', 叶: '葉', 钱: '錢', 罗: '羅', 邓: '鄧', 许: '許', 韩: '韓', 冯: '馮', 苏: '蘇', 蒋: '蔣', 吕: '呂', 卢: '盧', 钟: '鍾', 谢: '謝', 谭: '譚', 简: '簡', 庄: '莊', 严: '嚴', 欧: '歐', 孙: '孫', 马: '馬', 汤: '湯', 贾: '賈', 邹: '鄒', 龚: '龔' };
+// 把帶座標的文字框依 y 分列、每列依 x 排序，組成純文字
+const linesToText = (lines) => {
+  const ls = [...lines].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1));
+  const rows = [];
+  ls.forEach(l => {
+    const cy = (l.y0 + l.y1) / 2, h = l.y1 - l.y0;
+    const row = rows.find(r => Math.abs(r.cy - cy) < Math.max(r.h, h) * 0.5);
+    if (row) { row.items.push(l); row.cy = (row.cy * (row.items.length - 1) + cy) / row.items.length; } else rows.push({ cy, h, items: [l] });
+  });
+  return rows.map(r => r.items.sort((a, b) => a.x0 - b.x0).map(x => x.t).join(' ')).join('\n');
+};
 const isRiderProduct = (p) => !!p && (/附約/.test(p.name) || ctTermFree(p));
 const numsInText = (str) => (String(str || '').replace(/(\d)\s*[,，]\s*(\d{3})/g, '$1,$2').replace(/(\d)[.．](\d{3})(?!\d)/g, '$1,$2').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, ''))).filter(n => !isNaN(n));
 // 依文字框座標還原商品列表：每個商品代號一列，同列由左到右的數字＝（集體人數）、（繳費年期）、保額、保費
@@ -7290,17 +7386,28 @@ const assignGroups = (items) => {
   return out;
 };
 const parseProposalText = (raw, words) => {
-  const text = String(raw || '').replace(/([一-鿿])[ \t]+(?=[一-鿿])/g, '$1').replace(/[，]/g, ',');
+  const raw0 = String(raw || '').replace(/([一-鿿])[ \t]+(?=[一-鿿])/g, '$1').replace(/[，]/g, ',');
+  const text = normalizeZh(raw0);
   const out = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', total: 0, items: [], note: [] };
   let nm = text.match(/被保險人姓名[\s:：]{0,4}([一-鿿]{2,5}?)(?=性別|生日|男|女|\s|\d|$)/);
-  if (!nm) nm = text.match(/(?:^|\n)[ \t]*([一-鿿]{2,4})[ \t]*\n?[ \t]*性別/);
-  if (nm) out.name = nm[1];
-  const bd = text.match(/(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/);
+  let nmRaw = nm ? nm[1] : '';
+  if (!nmRaw && words && words.length) {
+    const norm = (t) => normalizeZh(String(t || '').trim());
+    const lab = words.find(w => /^性別/.test(norm(w.t)));
+    if (lab) {
+      const mx = Math.max(...words.map(w => w.x1));
+      const cand = words.filter(w => w.y1 <= lab.y0 + 12 && lab.y0 - w.y1 < 160 && w.x0 > mx * 0.06 && /^[\u4e00-\u9fff]{2,4}$/.test(String(w.t).trim())).sort((a, b) => b.y1 - a.y1)[0];
+      if (cand) nmRaw = String(cand.t).trim();
+    }
+  }
+  if (!nmRaw && !(words && words.length)) { const m2 = raw0.match(/(?:^|\n)[ \t]*([\u4e00-\u9fff]{2,4})[ \t]*\n?[ \t]*性[別别]/); if (m2) nmRaw = m2[1]; }
+  if (nmRaw) out.name = nmRaw.replace(/[\u4e00-\u9fff]/g, ch => NAME_MAP[ch] || ch);
+  const bd = text.match(/生日\D{0,6}(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/) || text.match(/(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/);
   if (bd) { let y = Number(bd[1]); if (y < 1911) y += 1911; out.birthday = `${y}-${String(bd[2]).padStart(2, '0')}-${String(bd[3]).padStart(2, '0')}`; }
   const ag = text.match(/保險年齡\D{0,4}(\d{1,3})/); if (ag) out.age = ag[1];
   if (/美元|USD/.test(text)) out.cur = 'USD';
   const md = text.match(/(半年繳|年繳|季繳|月繳|躉繳)/); if (md) out.mode = { 年繳: 'year', 半年繳: 'half', 季繳: 'quarter', 月繳: 'month', 躉繳: 'single' }[md[1]];
-  const tt = text.match(/首期總保費\D{0,4}(\d[\d,]*)/); if (tt) out.total = Number(tt[1].replace(/,/g, ''));
+  const tt = text.match(/首期總保費?\D{0,4}(\d[\d,]*)/); if (tt) out.total = Number(tt[1].replace(/,/g, ''));
   const wr = parseRowsFromWords(words);
   if (wr.items.length) { out.items = wr.items; wr.notes.forEach(n => out.note.push(n)); }
   const seen = new Set();
@@ -7353,12 +7460,22 @@ const ShotReader = ({ onParsed, items, onPick }) => {
     if (!files || !files.length) return;
     setBusy(true); setErr(''); setNotes([]);
     try {
-      const T = await loadTesseract();
       const parsed = [], texts = [];
+      let P = null;
+      try { setProg('載入辨識引擎…（首次約 16MB，之後會快取）'); P = await ppocrLoad(); } catch (e) { console.warn('PaddleOCR 載入失敗，改用備援引擎', e); }
+      let T = null;
       for (let i = 0; i < files.length; i++) {
-        const r = await T.recognize(files[i], 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(`第 ${i + 1}/${files.length} 張 ${Math.round(m.progress * 100)}%`); } });
-        const text = r.data.text || '';
-        const wl = (r.data.words && r.data.words.length) ? r.data.words.map(w => ({ t: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 })) : [];
+        let text = '', wl = [];
+        if (P) {
+          const bm = await createImageBitmap(files[i]);
+          wl = await ppocrRun(P, bm, pc => setProg(`第 ${i + 1}/${files.length} 張 ${pc}%`));
+          text = linesToText(wl);
+        } else {
+          if (!T) T = await loadTesseract();
+          const r = await T.recognize(files[i], 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(`備援引擎 第 ${i + 1}/${files.length} 張 ${Math.round(m.progress * 100)}%`); } });
+          text = r.data.text || '';
+          wl = (r.data.words && r.data.words.length) ? r.data.words.map(w => ({ t: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 })) : [];
+        }
         texts.push(text); parsed.push(parseProposalText(text, wl));
       }
       setRaw(texts.join('\n------\n'));
@@ -7371,7 +7488,7 @@ const ShotReader = ({ onParsed, items, onPick }) => {
     <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] p-3 space-y-2">
       <p className="text-[12px] font-bold text-emerald-200">上傳建議書截圖，自動辨識（可一次選多張）</p>
       <label className="block w-full text-center py-2.5 rounded-xl bg-white/[0.08] border border-white/10 text-[13px] font-bold cursor-pointer">
-        {busy ? `辨識中… ${prog}（第一次要下載中文字庫，約需一分鐘）` : '選擇截圖／拍照（可多選）'}
+        {busy ? `辨識中… ${prog}` : '選擇截圖／拍照（可多選）'}
         <input type="file" accept="image/*" multiple className="hidden" disabled={busy} onChange={e => { run(Array.from(e.target.files || [])); e.target.value = ''; }} />
       </label>
       {err && <p className="text-[12px] text-red-300">{err}</p>}
