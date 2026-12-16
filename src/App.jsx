@@ -7245,7 +7245,51 @@ const loadTesseract = () => new Promise((resolve, reject) => {
   sc.onerror = () => reject(new Error('辨識元件載入失敗，請確認網路'));
   document.head.appendChild(sc);
 });
-const parseProposalText = (raw) => {
+const isRiderProduct = (p) => !!p && (/附約/.test(p.name) || ctTermFree(p));
+const numsInText = (str) => (String(str || '').replace(/(\d)\s*[,，]\s*(\d{3})/g, '$1,$2').replace(/(\d)[.．](\d{3})(?!\d)/g, '$1,$2').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, ''))).filter(n => !isNaN(n));
+// 依文字框座標還原商品列表：每個商品代號一列，同列由左到右的數字＝（集體人數）、（繳費年期）、保額、保費
+const parseRowsFromWords = (rawWords) => {
+  const ws = (rawWords || []).map(w => ({ t: String(w.t || '').trim(), x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 })).filter(w => w.t && isFinite(w.x0));
+  const items = [], notes = [];
+  if (!ws.length) return { items, notes };
+  const cy = (w) => (w.y0 + w.y1) / 2;
+  const maxX = Math.max(...ws.map(w => w.x1));
+  const cands = [];
+  ws.forEach(w => { const m = w.t.match(/^[A-Za-z0-9][A-Za-z0-9()]{2,11}/); if (!m || !/[A-Za-z]/.test(m[0])) return; cands.push({ w, tok: m[0], p: ctFind(m[0]) }); });
+  const known = cands.filter(c => c.p);
+  if (!known.length) return { items, notes };
+  const colX = Math.min(...known.map(c => c.w.x0)), tol = Math.max(25, maxX * 0.03);
+  const codes = known.filter(c => Math.abs(c.w.x0 - colX) <= tol).sort((a, b) => cy(a.w) - cy(b.w));
+  cands.filter(c => !c.p && Math.abs(c.w.x0 - colX) <= tol && /^[A-Z0-9()]{3,12}$/.test(c.tok) && !/^\d+$/.test(c.tok)).forEach(c => notes.push(`商品代號 ${c.tok} 不在費率表，請手動填寫`));
+  const gaps = codes.slice(1).map((c, i) => cy(c.w) - cy(codes[i].w)).filter(g => g > 5).sort((a, b) => a - b);
+  const rowH = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (codes[0].w.y1 - codes[0].w.y0) * 3;
+  const seen = new Set();
+  codes.forEach((c, i) => {
+    if (seen.has(c.p.code)) return; seen.add(c.p.code);
+    const top = c.w.y0 - rowH * 0.35, bottom = i + 1 < codes.length ? codes[i + 1].w.y0 - rowH * 0.35 : c.w.y0 + rowH * 0.9;
+    const band = ws.filter(w => cy(w) >= top && cy(w) < bottom && w.x0 > c.w.x1 - 2 && /\d/.test(w.t)).sort((a, b) => a.x0 - b.x0);
+    const nums = numsInText(band.map(w => w.t).join(' '));
+    const rider = isRiderProduct(c.p);
+    const prem = nums.length ? nums[nums.length - 1] : 0;
+    const amt = nums.length > 1 ? nums[nums.length - 2] : 0;
+    const term = (!rider && nums.length >= 4 && nums[1] >= 0 && nums[1] <= 30) ? nums[1] : null;
+    items.push({ code: c.p.code, name: c.p.name, rider, term: term != null ? String(term) : '', amount: amt, modal: prem >= 100 ? String(prem) : '', line: band.map(w => w.t).join(' ') });
+  });
+  return { items, notes };
+};
+// 主約在前、附約跟在所屬主約後；每個主約一組（各有自己的保單號碼）
+const assignGroups = (items) => {
+  const groups = [];
+  items.forEach(it => {
+    const rider = it.rider != null ? it.rider : isRiderProduct(ctFind(it.code));
+    if (!rider || !groups.length) groups.push({ main: rider ? null : it, riders: [] });
+    else groups[groups.length - 1].riders.push(it);
+  });
+  const out = [];
+  groups.forEach((g, gi) => { if (g.main) out.push({ ...g.main, rider: false, grp: gi }); g.riders.forEach(r => out.push({ ...r, rider: true, grp: gi })); });
+  return out;
+};
+const parseProposalText = (raw, words) => {
   const text = String(raw || '').replace(/([一-鿿])[ \t]+(?=[一-鿿])/g, '$1').replace(/[，]/g, ',');
   const out = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', total: 0, items: [], note: [] };
   let nm = text.match(/被保險人姓名[\s:：]{0,4}([一-鿿]{2,5}?)(?=性別|生日|男|女|\s|\d|$)/);
@@ -7257,8 +7301,10 @@ const parseProposalText = (raw) => {
   if (/美元|USD/.test(text)) out.cur = 'USD';
   const md = text.match(/(半年繳|年繳|季繳|月繳|躉繳)/); if (md) out.mode = { 年繳: 'year', 半年繳: 'half', 季繳: 'quarter', 月繳: 'month', 躉繳: 'single' }[md[1]];
   const tt = text.match(/首期總保費\D{0,4}(\d[\d,]*)/); if (tt) out.total = Number(tt[1].replace(/,/g, ''));
+  const wr = parseRowsFromWords(words);
+  if (wr.items.length) { out.items = wr.items; wr.notes.forEach(n => out.note.push(n)); }
   const seen = new Set();
-  const lines = text.split(/\n/);
+  const lines = wr.items.length ? [] : text.split(/\n/);
   const numsOf = (ln, tok) => (ln.replace(tok, ' ').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, '')));
   lines.forEach((line, li) => {
     (line.match(/[A-Za-z0-9][A-Za-z0-9()]{2,11}/g) || []).forEach(tok => {
@@ -7282,8 +7328,15 @@ const mergeParsed = (list) => {
     ['name', 'birthday', 'age', 'mode'].forEach(k => { if (!m[k] && r[k]) m[k] = r[k]; });
     if (r.cur === 'USD') m.cur = 'USD';
     if (r.total && !m.total) m.total = r.total;
-    r.items.forEach(it => { const ex = m.items.find(x => x.code === it.code); if (!ex) m.items.push({ ...it }); else { if (!ex.modal && it.modal) ex.modal = it.modal; if (!ex.term && it.term) ex.term = it.term; } });
+    let prev = -1;
+    r.items.forEach(it => {
+      const idx = m.items.findIndex(x => x.code === it.code);
+      if (idx < 0) { m.items.splice(prev + 1, 0, { ...it }); prev = prev + 1; }
+      else { const ex = m.items[idx]; if (!ex.modal && it.modal) ex.modal = it.modal; if (!ex.term && it.term) ex.term = it.term; if (!ex.amount && it.amount) ex.amount = it.amount; prev = idx; }
+    });
+    (r.note || []).forEach(n => { if (!m.note.includes(n) && !/不一致|沒有看到被保險人姓名/.test(n)) m.note.push(n); });
   });
+  m.items = assignGroups(m.items);
   if (!m.items.length) m.note.push('沒有在文字中找到費率表內的商品代號');
   if (!m.name) m.note.push('截圖裡沒有看到被保險人姓名，請手動填');
   const sum = m.items.reduce((a, x) => a + (Number(x.modal) || 0), 0);
@@ -7305,7 +7358,8 @@ const ShotReader = ({ onParsed, items, onPick }) => {
       for (let i = 0; i < files.length; i++) {
         const r = await T.recognize(files[i], 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(`第 ${i + 1}/${files.length} 張 ${Math.round(m.progress * 100)}%`); } });
         const text = r.data.text || '';
-        texts.push(text); parsed.push(parseProposalText(text));
+        const wl = (r.data.words && r.data.words.length) ? r.data.words.map(w => ({ t: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 })) : [];
+        texts.push(text); parsed.push(parseProposalText(text, wl));
       }
       setRaw(texts.join('\n------\n'));
       const merged = mergeParsed(parsed);
@@ -7325,7 +7379,7 @@ const ShotReader = ({ onParsed, items, onPick }) => {
       {items.length > 0 && (
         <div className="space-y-1">
           <p className="text-[11px] text-white/50">辨識到 {items.length} 個商品（點選可切換下方填寫哪一個）</p>
-          <div className="flex flex-wrap gap-1.5">{items.map(it => <button type="button" key={it.code} onClick={() => onPick(it)} className="px-2.5 py-1 rounded-full text-[12px] font-bold bg-white/[0.1] border border-white/15">{it.code}{it.modal ? `　${Number(it.modal).toLocaleString()}` : ''}</button>)}</div>
+          <div className="flex flex-wrap gap-1.5">{items.map(it => <button type="button" key={it.code} onClick={() => onPick(it)} className="px-2.5 py-1 rounded-full text-[12px] font-bold bg-white/[0.1] border border-white/15">{it.rider ? '附 ' : '主 '}{it.code}{it.modal ? `　${Number(it.modal).toLocaleString()}` : ''}</button>)}</div>
         </div>
       )}
       {raw && <details><summary className="text-[11px] text-white/40 cursor-pointer">看辨識出的原始文字</summary><pre className="text-[10.5px] text-white/50 whitespace-pre-wrap mt-1 max-h-40 overflow-auto">{raw}</pre></details>}
@@ -7880,12 +7934,14 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   const [fxMap, setFxMap] = useState({});
   useEffect(() => { const u = onSnapshot(doc(db, 'settings', 'fx_usd'), sn => setFxMap(sn.exists() ? (sn.data().rates || {}) : {})); return () => u(); }, []);
   const [shotItems, setShotItems] = useState([]);
+  const [policyNos, setPolicyNos] = useState({});
   const shotCtx = useRef({});
   const keepRef = useRef(false);
   const chainPolicy = useRef('');
   const pickItem = (it, ctx = shotCtx.current) => setEng(prev => ({ ...EMPTY_ENG, birthday: ctx.birthday || prev.birthday || '', age: ctx.age || prev.age || '', mode: ctx.mode || prev.mode || 'year', code: it.code, term: it.term, modal: it.modal, fx: (ctx.cur === 'USD' || (ctFind(it.code) || {}).cur === 'USD') ? (prev.fx || (() => { try { return localStorage.getItem('jf_fx_usd') || ''; } catch (x) { return ''; } })()) : '' }));
   const applyShot = (res) => {
     shotCtx.current = res;
+    setPolicyNos({});
     if (res.name) setForm(f => ({ ...f, insuredName: res.name }));
     setShotItems(res.items);
     if (res.items[0]) pickItem(res.items[0], res);
@@ -8057,7 +8113,10 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   const shotPreview = useMemo(() => shotItems.map(it => { const e = itemEng(it); const c = (e === eng) ? engCalc : engCalcOf(e); return { it, e, c }; }), [shotItems, eng, engCalc, fxMap, form.date]);
   const saveAll = async () => {
     if (!form.agentId || !user || !shotPreview.length) return;
-    if (!form.policyNumber || !form.insuredName) { window.alert('請先填保單號碼與被保人'); return; }
+    const grpNo = (g) => (g === 0 ? form.policyNumber : (policyNos[g] || '')).trim();
+    const grpCount = Math.max(...shotPreview.map(x => x.it.grp || 0)) + 1;
+    if (!form.insuredName) { window.alert('請先填被保人'); return; }
+    for (let g = 0; g < grpCount; g++) if (!grpNo(g)) { window.alert(`請填第 ${g + 1} 張保單的保單號碼`); return; }
     setSubmitting(true);
     try {
       const skipped = []; let n = 0, w = 0;
@@ -8065,7 +8124,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
         if (!c || !(c.first > 0)) { skipped.push(it.code); continue; }
         const label = `${c.p.code} ${c.p.name}`;
         await addDoc(collection(db, 'case_record'), {
-          amount: c.first, customer_name: form.insuredName, insurance_number: form.policyNumber, is_esg: form.isESG, product_name: (e === eng && form.product) ? form.product : label,
+          amount: c.first, customer_name: form.insuredName, insurance_number: grpNo(it.grp || 0), is_esg: form.isESG, product_name: (e === eng && form.product) ? form.product : label,
           product_type: legacyTypeOf(c.p.line, c.term), transaction_date: Timestamp.fromDate(new Date(form.date)), user_id: form.agentId, created_at: new Date().toISOString(), status: '受理中',
           product_code: c.p.code, term: c.term, age: c.age, group: Number(e.group) || 0, variant: e.variant || '', fyc_pct: c.fycPct, mkt_pct: c.mktPct, renew_pcts: c.renew || [], weight_rate: c.weightRate,
           pay_mode: e.mode, modal_twd: c.modalTwd, modal_orig: Number(e.modal) || 0, currency: c.p.cur, fx: Number(e.fx) || 1, insured_birthday: e.birthday || ''
@@ -8075,8 +8134,8 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
       }
       try { await ensureCustomerAndBirthday({ ownerId: form.agentId, name: form.insuredName, birthday: eng.birthday }); } catch (x) { console.error(x); }
       if (skipped.length) window.alert(`有 ${skipped.length} 個商品沒有儲存（缺年齡、保費或匯率）：${skipped.join('、')}`);
-      setCelebration({ product: `${form.policyNumber} 共 ${n} 個商品`, weighted: Math.round(w) });
-      chainPolicy.current = ''; setShotItems([]);
+      setCelebration({ product: `${grpCount} 張保單、${n} 個商品`, weighted: Math.round(w) });
+      chainPolicy.current = ''; setShotItems([]); setPolicyNos({});
       setForm({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
       setEng(EMPTY_ENG); setShowSheet(false);
     } catch (x) { console.error(x); } finally { setSubmitting(false); }
@@ -8112,17 +8171,25 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
             </div>
             {!editingId && shotItems.length > 1 && (
               <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-3 space-y-1.5">
-                <p className="text-[12px] font-bold text-white/70">這張保單的 {shotItems.length} 個商品</p>
-                {shotPreview.map(({ it, c }) => (
-                  <div key={it.code} className="flex justify-between gap-2 text-[12px] tabular-nums">
-                    <span className="truncate">{it.code}</span>
-                    <span className={c && c.first > 0 ? 'text-white/70' : 'text-amber-300'}>{c && c.first > 0 ? `實收 ${c.first.toLocaleString()}　FYC×1.1 ${Math.round(c.fyc * FYC_MULT).toLocaleString()}` : '缺資料（年齡／保費／匯率）'}</span>
-                  </div>
+                <p className="text-[12px] font-bold text-white/70">辨識到 {shotItems.length} 個商品{Math.max(...shotItems.map(x => x.grp || 0)) > 0 ? `，${Math.max(...shotItems.map(x => x.grp || 0)) + 1} 個主約＝${Math.max(...shotItems.map(x => x.grp || 0)) + 1} 張保單` : ''}</p>
+                {shotPreview.map(({ it, c }, i) => (
+                  <React.Fragment key={it.code}>
+                    {!it.rider && Math.max(...shotItems.map(x => x.grp || 0)) > 0 && (
+                      <div className="pt-2 flex items-center gap-2">
+                        <span className="text-[12px] font-bold text-emerald-200 whitespace-nowrap">保單 {(it.grp || 0) + 1}・主約 {it.code}</span>
+                        {(it.grp || 0) === 0 ? <span className="text-[11px] text-white/45">（上方保單號碼）</span> : <input type="text" className="flex-1 min-w-0 rounded-lg px-2 py-1.5 text-[13px] bg-white/[0.08] border border-white/15 outline-none" placeholder="這張保單的號碼" value={policyNos[it.grp] || ''} onChange={e => setPolicyNos(p => ({ ...p, [it.grp]: e.target.value }))} />}
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-2 text-[12px] tabular-nums">
+                      <span className="truncate">{it.rider ? '　附 ' : ''}{it.code}</span>
+                      <span className={c && c.first > 0 ? 'text-white/70' : 'text-amber-300'}>{c && c.first > 0 ? `保費 ${c.first.toLocaleString()}　FYC×1.1 ${Math.round(c.fyc * FYC_MULT).toLocaleString()}` : '缺資料（年齡／保費／匯率）'}</span>
+                    </div>
+                  </React.Fragment>
                 ))}
                 <button type="button" onClick={saveAll} disabled={submitting} className="w-full mt-2 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 font-bold text-[14px] disabled:opacity-50">{submitting ? '儲存中…' : `全部儲存（${shotItems.length} 個商品）`}</button>
               </div>
             )}
-            {!editingId && shotItems.length > 1 && <button type="submit" onClick={() => { keepRef.current = true; }} disabled={submitting} className="w-full mt-5 py-3 rounded-2xl bg-white/[0.1] border border-white/15 font-bold text-[14px] disabled:opacity-50">儲存並填下一個商品（同保單）</button>}
+            {!editingId && shotItems.length > 1 && Math.max(...shotItems.map(x => x.grp || 0)) === 0 && <button type="submit" onClick={() => { keepRef.current = true; }} disabled={submitting} className="w-full mt-5 py-3 rounded-2xl bg-white/[0.1] border border-white/15 font-bold text-[14px] disabled:opacity-50">儲存並填下一個商品（同保單）</button>}
             <button type="submit" onClick={() => { keepRef.current = false; }} disabled={submitting} className="w-full mt-3 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 font-bold text-[15px] disabled:opacity-50">{submitting ? '儲存中…' : (editingId ? '更新' : '新增')}</button>
           </form>
         </div>
