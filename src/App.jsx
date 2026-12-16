@@ -233,6 +233,35 @@ const AVAILABLE_MONTHS_H2 = [
 // 組合所有月份給通用元件使用 (年度回顧使用)
 const ALL_AVAILABLE_MONTHS = [...AVAILABLE_MONTHS_H1, ...AVAILABLE_MONTHS_H2];
 
+// ===== 116 年（2027）高峰競賽：標準統一（高峰、新高峰同一張表），上、下半年都用同一份 =====
+const COMPETITION_START_N1 = '2027-01';
+const COMPETITION_START_N2 = '2027-07';
+const AVAILABLE_MONTHS_N1 = Array.from({ length: 6 }, (_, i) => ({ value: `2027-${String(i + 1).padStart(2, '0')}`, label: `116年 ${String(i + 1).padStart(2, '0')}月` }));
+const AVAILABLE_MONTHS_N2 = Array.from({ length: 6 }, (_, i) => ({ value: `2027-${String(i + 7).padStart(2, '0')}`, label: `116年 ${String(i + 7).padStart(2, '0')}月` }));
+// 高峰會員（任一標達成：加權保費或實收保費）；極峰 = 高峰 × 2.5；業務主管雙倍獎 = 高峰 × 2。新進業代沒有實收標（0 = 不設）
+const DEFAULT_RANK_TARGETS_N = (() => {
+  const base = { '區經理': [5300000, 45000000], '處經理': [5300000, 45000000], '業務襄理': [4250000, 36000000], '業務主任': [3500000, 30000000], '新進業務主任': [3150000, 30000000], '業務代表': [2900000, 25000000], '新進業代': [2400000, 0] };
+  const o = {};
+  Object.entries(base).forEach(([r, [w, p]]) => { o[r] = { peak: { total: w, ah: 0, actualPremium: p }, summit: { total: Math.round(w * 2.5), ah: 0, actualPremium: Math.round(p * 2.5) } }; });
+  return o;
+})();
+const DEFAULT_DOUBLE_AWARD_N = (() => {
+  const o = {};
+  ['新進業務主任', '業務主任', '業務襄理', '區經理', '處經理'].forEach(r => { const t = DEFAULT_RANK_TARGETS_N[r].peak; o[r] = { total: t.total * 2, actualPremium: t.actualPremium * 2 }; });
+  return o;
+})();
+// 賽季設定：H1/H2 = 115 年（舊），N1/N2 = 116 年（新）
+const SEASONS = {
+  H1: { key: 'H1', yr: 115, label: '上半年', btn: '115 上半年', months: AVAILABLE_MONTHS_H1, start: COMPETITION_START_H1, startDate: '2026-01-01', range: '115/01/02 – 06/15', title: '115年 上半年高峰/極峰競賽', short: '上半年高峰/極峰', peakDone: '已達標', summitDone: '極峰達成', tgtKey: 'H1', tagline: '目標明確，全力衝刺。A&H 為勝負關鍵。' },
+  H2: { key: 'H2', yr: 115, label: '下半年', btn: '115 下半年', months: AVAILABLE_MONTHS_H2, start: COMPETITION_START_H2, startDate: '2026-07-01', range: '115/07/01 – 12/31', title: '115年 下半年新高峰/新極峰競賽', short: '下半年新高峰/新極峰', peakDone: '新高峰達標', summitDone: '新極峰達成', tgtKey: 'H2', tagline: '全新標準，全力衝刺！加權保費與實收保費任一達標即可，職級突破享雙倍榮耀。' },
+  N1: { key: 'N1', yr: 116, label: '上半年', btn: '116 上半年', months: AVAILABLE_MONTHS_N1, start: COMPETITION_START_N1, startDate: '2027-01-01', range: '116/01/01 – 06/30', title: '116年 上半年高峰競賽', short: '116 上半年高峰/極峰', peakDone: '高峰會員達標', summitDone: '極峰達成', tgtKey: 'N', tagline: '116 年獎勵標準單一化：加權保費或實收保費任一達標即可。' },
+  N2: { key: 'N2', yr: 116, label: '下半年', btn: '116 下半年', months: AVAILABLE_MONTHS_N2, start: COMPETITION_START_N2, startDate: '2027-07-01', range: '116/07/01 – 12/31', title: '116年 下半年高峰競賽', short: '116 下半年高峰/極峰', peakDone: '高峰會員達標', summitDone: '極峰達成', tgtKey: 'N', tagline: '116 年獎勵標準單一化：加權保費或實收保費任一達標即可。' },
+};
+const SEASON_LIST = ['H1', 'H2', 'N1', 'N2'];
+const seasonIsH2 = (s) => s !== 'H1'; // 加權／實收任一達標、不看 A&H
+const seasonTargets = (rankTargets, s) => (rankTargets && rankTargets[SEASONS[s]?.tgtKey || 'H2']) || {};
+const defaultSeason = () => { const m = getCurrentMonth(); return m >= '2027-07' ? 'N2' : m >= '2027-01' ? 'N1' : m >= '2026-07' ? 'H2' : 'H1'; };
+
 // 上半年目標 (僅加權保費標，維持原邏輯不變，確保 H1 歷史資料呈現不受影響)
 // 這些是「預設值」，實際使用的數值可在「競賽設定」頁面調整並存到 Firebase，調整後不需要改程式碼
 const DEFAULT_RANK_TARGETS_H1 = {
@@ -277,6 +306,21 @@ const H2_ROLE_MAPPING = {
   '許慧晴': '新進業代',
   '楊雅涵': '新進業代',
   '蘇暐翔': '新進業代'
+};
+
+// 賽季職級覆蓋：115 下半年用固定名單；116 年「開跑當天」往回推一年——
+// 業務代表看登錄日、業務主任看升任主任日，只要晚於 (開跑日 − 1 年) 就算新進業代／新進業務主任。沒填日期的人維持原職級
+const contestRoleOverride = (m, season) => {
+  if (!m) return null;
+  if (season === 'H2') return H2_ROLE_MAPPING[m.name] || null;
+  if (season === 'N1' || season === 'N2') {
+    const sd = SEASONS[season].startDate;
+    const lim = `${Number(sd.slice(0, 4)) - 1}${sd.slice(4)}`;
+    const pd = m.promotionDates || {};
+    if (m.role === '業務代表' && pd.registered && pd.registered > lim) return '新進業代';
+    if (m.role === '業務主任' && pd.supervisor && pd.supervisor > lim) return '新進業務主任';
+  }
+  return null;
 };
 
 const RANKS = ['處經理', '區經理', '業務襄理', '業務主任', '新進業務主任', '業務代表', '新進業代'];
@@ -447,6 +491,224 @@ const PRODUCT_MAPPING = {
   'one_off':    { label: '躉繳 (5%)', rate: 0.05, isAH: false, commissionRate: 0.035 },
 };
 
+// ================= 佣金費率引擎（依 11517 業務報酬表、11512 行銷獎金表）=================
+// 第一年度業務獎金與續年度服務報酬：按「實收保費」百分比。FYC 實領 = FYC × 1.1（轉帳／信用卡繳費公司另給 10% 額外業務獎金）
+const FYC_MULT = 1.1;
+// CT[code] = { code, name, line('AH'|'RP'|'SP'), cur('TWD'|'USD'), rows:[{ t, a1, a2, g, v, b, r:[第2~7年度…] }] }
+// row: [繳費年期(0=躉繳,-1=不限,[min,max]=區間), 投保年齡min, max, 集體(0=一般,1=集體彙繳5人以上,2=30人以上), 第一年度%, 第2年度%, 第3, 第4, 第5, 第6, 第7+]
+const CT = {};
+const addP = (code, name, line, cur, rows, v) => {
+  CT[code] = { code, name, line, cur, rows: rows.map(x => ({ t: x[0], a1: x[1], a2: x[2], g: x[3], b: x[4], r: x.slice(5), v: x.v || '' })) };
+};
+const _R = (t, a, g, ...p) => [t, a[0], a[1], g, ...p];
+const _v = (rows, v) => rows.map(x => { const y = [...x]; y.v = v; return y; });
+// ---- 傳統型壽險 ----
+addP('MPL3', '南山人壽新福愛小額終身壽險', 'RP', 'TWD', [
+  _R(6, [0, 29], 0, 8, 2, 2, 2, 2, 2), _R(6, [30, 39], 0, 6, 2, 2, 2, 1, 1), _R(6, [40, 82], 0, 5, 2, 2, 2, 1, 1),
+  _R(10, [0, 29], 0, 16, 5, 2, 2, 2, 2), _R(10, [30, 39], 0, 12, 2, 2, 2, 2, 2), _R(10, [40, 72], 0, 10, 2, 2, 2, 2, 2),
+  _R(20, [0, 29], 0, 30, 5, 5, 5, 5, 5), _R(20, [30, 39], 0, 20, 4, 4, 4, 4, 4), _R(20, [40, 60], 0, 15, 4, 4, 4, 4, 4)]);
+addP('DMAL', '南山人壽憶起幸福終身保險', 'RP', 'TWD', [
+  _R(10, [15, 60], 0, 30, 3, 3, 3, 3, 3), _R(10, [15, 60], 1, 25, 3, 3, 3, 3, 3), _R(20, [15, 50], 0, 45, 15, 5, 5, 5, 5), _R(20, [15, 50], 1, 38, 15, 5, 5, 5, 5)]);
+addP('NNPL', '南山人壽新康順終身保險', 'RP', 'TWD', [_R(20, [0, 60], 0, 50, 10, 5, 5, 5, 5)]);
+addP('6ATL', '南山人壽珍利發利率變動型增額終身保險（定期給付型）', 'RP', 'TWD', [_R(6, [16, 72], 0, 5, 3, 3, 2, 2, 2)]);
+addP('NATE', '南山人壽多利多鑫利率變動型還本終身保險（定期給付型）', 'RP', 'TWD', [
+  _R(6, [0, 65], 0, 10, 2, 2, 1, 1, 1), _R(6, [66, 76], 0, 7, 2, 2, 1, 1, 1), _R(10, [0, 65], 0, 16, 3, 2, 2, 2, 2), _R(10, [66, 72], 0, 12, 3, 2, 2, 2, 2), _R(20, [0, 62], 0, 30, 5, 3, 3, 3, 3)]);
+addP('3ATE', '南山人壽金佳多利利率變動型還本終身保險（定期給付型）', 'RP', 'TWD', [_R(-1, [0, 65], 0, 5, 1, 1, 0, 0, 0), _R(-1, [66, 78], 0, 3.5, 1, 1, 0, 0, 0)]);
+addP('ARTE', '南山人壽大樂選利率變動型還本保險（定期給付型）', 'RP', 'TWD', [
+  ..._v([_R(2, [0, 51], 0, 4, 1, 0, 0, 0, 0), _R(6, [0, 49], 0, 10, 2, 2, 2, 2, 2), _R(10, [0, 45], 0, 13, 6, 6, 6, 6, 6), _R(15, [0, 40], 0, 16, 7, 7, 7, 7, 7)], '55歲還本'),
+  ..._v([_R(2, [0, 61], 0, 4, 1, 0, 0, 0, 0), _R(6, [0, 59], 0, 10, 2, 2, 2, 2, 2), _R(10, [0, 55], 0, 13, 6, 6, 6, 6, 6), _R(15, [0, 50], 0, 16, 7, 7, 7, 7, 7)], '65歲還本')]);
+addP('6AFTE3', '南山人壽威利年年3還本終身保險（定期給付型）', 'RP', 'TWD', [_R(6, [0, 74], 0, 5, 2, 2, 1, 1, 1)]);
+addP('HWPA2', '南山人壽溢帆風順2保險', 'RP', 'TWD', [_R(6, [16, 70], 0, 6, 3, 2, 2, 2, 2), _R(10, [16, 70], 0, 11, 5, 3, 3, 3, 3), _R(20, [16, 60], 0, 17, 8, 4, 4, 4, 4)]);
+addP('NTL2', '南山人壽新定期壽險', 'RP', 'TWD', [_R(10, [15, 60], 0, 20, 5, 5, 5, 5, 5), _R(20, [15, 55], 0, 30, 10, 5, 5, 5, 5), _R(30, [15, 45], 0, 40, 10, 5, 5, 5, 5)]);
+addP('TKI', '南山人壽溢起堅齒定期保險', 'RP', 'TWD', [_R(15, [20, 50], 0, 20, 8, 4, 4, 4, 4)]);
+addP('MOMMY CARE2', '南山人壽媽咪寶2定期保險', 'RP', 'TWD', [_R(20, [18, 43], 0, 40, 8, 8, 8, 8, 8)]);
+addP('STL6', '南山人壽享添鑽利率變動型終身保險（定期給付型）', 'SP', 'TWD', [_R(0, [16, 85], 0, 0.5, 0, 0, 0, 0, 0)]);
+addP('AYWTPL', '南山人壽佳倍享福利率變動型終身壽險（定期給付型）', 'RP', 'TWD', [
+  _R(6, [0, 65], 0, 15, 1, 1, 1, 1, 1), _R(6, [66, 74], 0, 12, 1, 1, 1, 1, 1), _R(10, [0, 65], 0, 20, 4, 4, 4, 4, 4), _R(10, [66, 70], 0, 10, 2, 2, 2, 2, 2), _R(20, [0, 60], 0, 30, 7, 7, 7, 7, 7)]);
+addP('PISA3', '南山人壽厚利旺3利率變動型年金保險（甲型）', 'SP', 'TWD', [_R(0, [0, 80], 0, 0.5, 0, 0, 0, 0, 0)]);
+// ---- 醫療／長照／癌症 ----
+const _ltc = (a, b, c, d, e, f) => [
+  _R(10, [15, 49], 0, 22, 5, 5, 5, 5, 5), _R(10, [50, 65], 0, 17, 5, 5, 5, 5, 5), _R(10, [15, 49], 1, 15, 5, 5, 5, 5, 5), _R(10, [50, 65], 1, 12, 5, 5, 5, 5, 5),
+  _R(20, [15, 39], 0, 37, 10, 10, 10, 6, 6), _R(20, [40, 60], 0, 30, 10, 10, 10, 8, 8), _R(20, [15, 39], 1, 32, 8, 8, 8, 5, 5), _R(20, [40, 60], 1, 25, 8, 8, 8, 7, 7)];
+addP('HLTC', '南山人壽溢路守護長期照顧終身健康保險', 'AH', 'TWD', _ltc());
+addP('HPLTC', '南山人壽溢路相挺長期照顧終身保險', 'AH', 'TWD', _ltc());
+addP('HRLTC3', '南山人壽相守溢百長期照顧終身保險', 'AH', 'TWD', [_R(10, [15, 70], 0, 25, 5, 5, 5, 5, 5), _R(10, [15, 70], 1, 20, 5, 5, 5, 5, 5), _R(20, [15, 60], 0, 50, 10, 5, 5, 5, 5), _R(20, [15, 60], 1, 45, 8, 4, 4, 4, 4)]);
+addP('10STCB', '南山人壽優樂康護短期照顧終身健康保險（10/20STCB）', 'AH', 'TWD', [_R(10, [0, 65], 0, 25, 5, 5, 5, 5, 5), _R(10, [0, 65], 1, 20, 5, 5, 5, 5, 5), _R(20, [0, 65], 0, 45, 10, 5, 5, 5, 5), _R(20, [0, 65], 1, 40, 10, 5, 5, 5, 5)]);
+addP('20HTSC', '南山人壽美力相守癌症定期健康保險', 'AH', 'TWD', [_R(20, [20, 60], 0, 30, 15, 10, 5, 5, 5), _R(20, [20, 60], 1, 25, 15, 10, 5, 5, 5)]);
+addP('20HTBC', '南山人壽情溢相挺癌症定期健康保險', 'AH', 'TWD', [_R(20, [20, 60], 0, 30, 15, 10, 5, 5, 5), _R(20, [20, 60], 1, 25, 15, 10, 5, 5, 5)]);
+const _sc = () => [_R(10, [55, 80], 0, 20, 10, 10, 5, 5, 5), _R(10, [55, 80], 1, 16, 10, 10, 5, 5, 5), _R(20, [55, 70], 0, 30, 15, 10, 5, 5, 5), _R(20, [55, 70], 1, 25, 15, 10, 5, 5, 5)];
+addP('SC', '南山人壽長青滿溢癌症定期健康保險', 'AH', 'TWD', _sc());
+addP('SHI', '南山人壽長青安溢醫療定期健康保險', 'AH', 'TWD', _sc());
+addP('HC', '南山人壽心滿溢足癌症健康保險', 'AH', 'TWD', [_R(10, [0, 55], 0, 20, 5, 5, 5, 5, 5), _R(10, [56, 70], 0, 15, 5, 5, 5, 5, 5), _R(20, [0, 55], 0, 40, 10, 5, 5, 5, 5), _R(20, [56, 65], 0, 30, 10, 5, 5, 5, 5)]);
+addP('10TDD', '南山人壽樂健康祥定期健康保險', 'AH', 'TWD', [_R(10, [20, 60], 0, 15, 15, 10, 5, 5, 5), _R(10, [61, 70], 0, 5, 5, 5, 5, 5, 5)]);
+addP('NCIC', '南山人壽安心溢百重大傷病終身保險', 'AH', 'TWD', [_R(10, [0, 60], 0, 30, 3, 3, 3, 3, 3), _R(10, [0, 60], 1, 25, 2, 2, 2, 2, 2), _R(20, [0, 50], 0, 50, 5, 5, 5, 5, 5), _R(20, [0, 50], 1, 45, 4, 4, 4, 4, 4)]);
+addP('10TSDD', '南山人壽活力洋溢特定重大傷病定期健康保險', 'AH', 'TWD', [_R(10, [20, 60], 0, 20, 15, 10, 5, 5, 5), _R(10, [61, 70], 0, 10, 5, 5, 5, 5, 5)]);
+addP('HDD', '南山人壽活力洋溢3重大疾病保險', 'AH', 'TWD', [_R(20, [0, 45], 0, 40, 8, 8, 8, 8, 8), _R(20, [46, 55], 0, 30, 8, 8, 8, 6, 5), _R(20, [0, 45], 1, 35, 8, 8, 8, 8, 8), _R(20, [46, 55], 1, 25, 8, 8, 8, 6, 5)]);
+addP('TED', '南山人壽精選傷病定期保險', 'AH', 'TWD', [
+  _R(10, [0, 45], 0, 30, 8, 8, 3, 3, 3), _R(10, [46, 60], 0, 20, 5, 5, 3, 3, 3), _R(10, [0, 45], 1, 25, 8, 8, 3, 3, 3), _R(10, [46, 60], 1, 15, 5, 5, 3, 3, 3),
+  _R(20, [0, 45], 0, 40, 8, 8, 8, 8, 8), _R(20, [46, 50], 0, 30, 8, 8, 8, 8, 8), _R(20, [0, 45], 1, 35, 8, 8, 8, 6, 5), _R(20, [46, 50], 1, 25, 8, 8, 8, 6, 5)]);
+addP('TED35', '南山人壽精彩雙保精選傷病定期保險', 'AH', 'TWD', [
+  _R(10, [16, 45], 0, 25, 8, 8, 3, 3, 3), _R(10, [46, 55], 0, 20, 5, 5, 3, 3, 3), _R(10, [16, 45], 1, 20, 8, 8, 3, 3, 3), _R(10, [46, 55], 1, 15, 5, 5, 3, 3, 3),
+  _R(20, [16, 45], 0, 35, 8, 8, 8, 8, 8), _R(20, [46, 55], 0, 30, 8, 8, 8, 8, 8), _R(20, [16, 45], 1, 30, 8, 8, 8, 6, 5), _R(20, [46, 55], 1, 25, 8, 8, 8, 6, 5)]);
+addP('2TRSD', '南山人壽增享心安保險', 'RP', 'TWD', [_R(2, [16, 65], 0, 3, 1, 0, 0, 0, 0)]);
+addP('10TLTC', '南山人壽青年護照長期照顧定期健康保險', 'AH', 'TWD', [_R(10, [15, 60], 0, 30, 15, 10, 5, 5, 5), _R(10, [15, 60], 1, 25, 15, 10, 5, 5, 5)]);
+addP('HTLTC', '南山人壽溢路陪伴長期照顧健康保險', 'AH', 'TWD', [
+  _R(10, [15, 65], 0, 22, 5, 5, 5, 5, 5), _R(10, [15, 65], 1, 15, 5, 5, 5, 5, 5), _R(10, [15, 65], 2, 10, 5, 5, 5, 5, 5),
+  _R(20, [15, 39], 0, 37, 10, 10, 10, 6, 6), _R(20, [40, 60], 0, 30, 10, 10, 10, 8, 8), _R(20, [15, 39], 1, 32, 8, 8, 8, 5, 5), _R(20, [40, 60], 1, 25, 8, 8, 8, 7, 7), _R(20, [15, 39], 2, 27, 6, 6, 6, 4, 4), _R(20, [40, 60], 2, 20, 6, 6, 6, 6, 6),
+  _R(30, [15, 39], 0, 42, 10, 10, 10, 6, 6, 3), _R(30, [40, 50], 0, 35, 10, 10, 10, 8, 8, 3), _R(30, [15, 39], 1, 37, 8, 8, 8, 5, 5, 3), _R(30, [40, 50], 1, 30, 8, 8, 8, 7, 7, 3), _R(30, [15, 39], 2, 32, 6, 6, 6, 4, 4, 3), _R(30, [40, 50], 2, 25, 6, 6, 6, 6, 6, 3)]);
+addP('FLTC', '南山人壽輕鬆陪伴長期照顧健康保險', 'AH', 'TWD', [
+  _R(10, [15, 70], 0, 18, 4, 4, 2, 2, 2), _R(20, [15, 39], 0, 30, 6, 6, 3, 3, 3), _R(20, [40, 60], 0, 24, 6, 6, 5, 5, 5), _R(30, [15, 39], 0, 32, 6, 6, 4, 4, 4, 2), _R(30, [40, 50], 0, 28, 6, 6, 5, 5, 5, 2)]);
+addP('KRLTC', '南山人壽陪童相守保險', 'AH', 'TWD', [_R(10, [0, 15], 0, 20, 5, 5, 5, 5, 5), _R(10, [0, 15], 1, 15, 5, 5, 5, 5, 5), _R(20, [0, 15], 0, 35, 10, 10, 10, 6, 6), _R(20, [0, 15], 1, 32, 8, 8, 8, 5, 5)]);
+addP('HWHI', '南山人壽日溢美滿住院日額終身保險', 'AH', 'TWD', [_R(10, [0, 65], 0, 25, 3, 3, 3, 3, 3), _R(10, [0, 65], 1, 20, 3, 3, 3, 3, 3), _R(20, [0, 65], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 65], 1, 35, 10, 5, 5, 5, 5)]);
+addP('HPCHI2', '南山人壽全心溢靠2醫療保險', 'AH', 'TWD', [
+  ..._v([_R(10, [0, 60], 0, 25, 3, 3, 3, 3, 3), _R(10, [0, 60], 1, 20, 3, 3, 3, 3, 3), _R(20, [0, 50], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 50], 1, 35, 10, 5, 5, 5, 5)], '平準費率'),
+  ..._v([_R(10, [0, 60], 0, 25, 3, 3, 3, 3, 3), _R(20, [0, 50], 0, 40, 10, 5, 5, 5, 5)], '降階費率')]);
+addP('HPSI3', '南山人壽手護百手術醫療終身保險', 'AH', 'TWD', [
+  _R(10, [0, 49], 0, 30, 3, 3, 3, 3, 3), _R(10, [50, 55], 0, 25, 3, 3, 3, 3, 3), _R(10, [56, 70], 0, 20, 3, 3, 3, 3, 3), _R(10, [0, 49], 1, 25, 3, 3, 3, 3, 3), _R(10, [50, 55], 1, 20, 3, 3, 3, 3, 3), _R(10, [56, 70], 1, 15, 3, 3, 3, 3, 3),
+  _R(20, [0, 49], 0, 50, 10, 5, 5, 5, 5), _R(20, [50, 55], 0, 45, 10, 5, 5, 5, 5), _R(20, [56, 65], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 49], 1, 45, 10, 5, 5, 5, 5), _R(20, [50, 55], 1, 40, 10, 5, 5, 5, 5), _R(20, [56, 65], 1, 35, 10, 5, 5, 5, 5)]);
+addP('HPHI2', '南山人壽溢心守護2醫療保險', 'AH', 'TWD', [
+  _R(10, [0, 70], 0, 25, 3, 3, 3, 3, 3), _R(10, [0, 70], 1, 20, 3, 3, 3, 3, 3), _R(20, [0, 60], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 60], 1, 35, 10, 5, 5, 5, 5), _R(30, [0, 50], 0, 45, 10, 5, 5, 5, 5), _R(30, [0, 50], 1, 40, 10, 5, 5, 5, 5)]);
+addP('HYPHI', '南山人壽保滿溢醫療終身保險', 'AH', 'TWD', [_R(10, [0, 45], 0, 23, 3, 3, 3, 3, 3, 1), _R(10, [46, 60], 0, 15, 3, 3, 3, 3, 3)]);
+addP('WEHS', '南山人壽實健溢百住院醫療終身保險', 'AH', 'TWD', [
+  _R(10, [0, 70], 0, 30, 3, 3, 3, 3, 3), _R(10, [0, 70], 1, 25, 2, 2, 2, 2, 2), _R(20, [0, 60], 0, 50, 5, 5, 5, 5, 5), _R(20, [0, 60], 1, 45, 4, 4, 4, 4, 4), _R(30, [0, 50], 0, 55, 6, 6, 6, 6, 6), _R(30, [0, 50], 1, 50, 5, 5, 5, 5, 5)]);
+addP('DMA', '南山人壽幸福憶百健康終身保險', 'AH', 'TWD', [_R(10, [15, 65], 0, 30, 3, 3, 3, 3, 3), _R(10, [15, 65], 1, 25, 3, 3, 3, 3, 3), _R(20, [15, 60], 0, 45, 15, 5, 5, 5, 5), _R(20, [15, 60], 1, 38, 15, 5, 5, 5, 5)]);
+addP('TDH', '南山人壽Hold助糖定期醫療保險', 'AH', 'TWD', [_R(-1, [35, 60], 0, 15, 15, 10, 5, 5, 5)]);
+addP('HCAB2', '南山人壽滿溢久久2癌症醫療健康保險', 'AH', 'TWD', [_R(20, [0, 55], 0, 40, 10, 5, 5, 5, 5), _R(20, [56, 70], 0, 30, 10, 5, 5, 5, 5), _R(20, [0, 55], 1, 35, 10, 5, 5, 5, 5), _R(20, [56, 70], 1, 25, 10, 5, 5, 5, 5)]);
+addP('HLD', '南山人壽心心相惜生活習慣健康保險', 'AH', 'TWD', [
+  _R(10, [20, 49], 0, 25, 3, 3, 3, 3, 3), _R(10, [50, 60], 0, 15, 3, 3, 3, 3, 3), _R(10, [20, 49], 1, 20, 3, 3, 3, 3, 3), _R(10, [50, 60], 1, 10, 3, 3, 3, 3, 3),
+  _R(20, [20, 49], 0, 30, 10, 5, 5, 5, 5), _R(20, [50, 60], 0, 20, 10, 5, 5, 5, 5), _R(20, [20, 49], 1, 25, 10, 5, 5, 5, 5), _R(20, [50, 60], 1, 15, 10, 5, 5, 5, 5)]);
+addP('1LTC', '南山人壽照亮幸福長期照顧保險', 'AH', 'TWD', [_R(-1, [15, 65], 0, 40, 10, 5, 5, 5, 5, 2)]);
+addP('1NHI', '南山人壽新日溢幸福住院日額健康保險', 'AH', 'TWD', [_R(-1, [0, 65], 0, 40, 10, 5, 5, 5, 5, 2), _R(-1, [66, 75], 0, 10, 10, 5, 5, 5, 5, 2)]);
+addP('1HHI', '南山人壽好安定住院暨在宅急症照護一年期健康保險', 'AH', 'TWD', [_R(-1, [0, 75], 0, 15, 15, 15, 15, 15, 15, 13)]);
+// ---- 意外 ----
+addP('SUPA', '南山人壽長享平安終身傷害保險', 'AH', 'TWD', [_R(10, [50, 80], 0, 20, 10, 10, 5, 5, 5), _R(10, [50, 80], 1, 16, 10, 10, 5, 5, 5), _R(20, [50, 70], 0, 30, 15, 10, 5, 5, 5), _R(20, [50, 70], 1, 25, 15, 10, 5, 5, 5)]);
+[['MPA', '南山人壽一年期微型傷害保險', 1], ['MPA2', '南山人壽集體保型微型傷害保險', 0], ['SPA', '南山人壽青春動起來保險', 15], ['KPA', '南山人壽童心守護傷害保險', 20],
+ ['WOTA', '南山人壽海外暢遊保險', 16], ['AOTA', '南山人壽安心HIGH玩海外旅行平安保險', 10], ['AKMS', '南山人壽陪童HIGH玩海外特定醫療旅行平安保險', 10], ['AAT', '南山人壽享HIGH玩海外醫療專機運送附加條款', 10]]
+  .forEach(([c, n, p]) => addP(c, n, 'AH', 'TWD', [_R(-1, [0, 99], 0, p, p, p, p, p, p)]));
+// ---- 附約 ----
+addP('ZDDR2', '南山人壽至尊康祥重大疾病健康保險附約（乙型）', 'AH', 'TWD', [
+  _R(20, [0, 45], 0, 40, 15, 10, 5, 5, 5), _R(20, [46, 55], 0, 20, 10, 5, 5, 5, 5), _R(20, [56, 65], 0, 10, 5, 5, 5, 5, 5), _R(20, [0, 45], 1, 35, 15, 10, 5, 5, 5), _R(20, [46, 55], 1, 15, 10, 5, 5, 5, 5), _R(20, [56, 65], 1, 5, 5, 5, 5, 5, 5)]);
+addP('SDLR2', '南山人壽樂享健康2健康保險附約', 'AH', 'TWD', [_R(20, [0, 49], 0, 40, 10, 5, 5, 5, 5), _R(20, [50, 65], 0, 35, 10, 5, 5, 5, 5), _R(20, [0, 49], 1, 35, 10, 5, 5, 5, 5), _R(20, [50, 65], 1, 30, 10, 5, 5, 5, 5)]);
+addP('HCAR2', '南山人壽滿溢久久2癌症醫療健康保險附約', 'AH', 'TWD', [_R(20, [0, 55], 0, 35, 10, 5, 5, 5, 5), _R(20, [56, 70], 0, 25, 10, 5, 5, 5, 5), _R(20, [0, 55], 1, 30, 10, 5, 5, 5, 5), _R(20, [56, 70], 1, 20, 10, 5, 5, 5, 5)]);
+addP('TSIR5', '南山人壽手護醫靠手術醫療定期健康保險附約', 'AH', 'TWD', [_R(-1, [0, 60], 0, 20, 10, 10, 10, 10, 10), _R(-1, [61, 65], 0, 10, 10, 10, 10, 10, 10)]);
+addP('NTR2', '南山人壽新定期壽險附約', 'RP', 'TWD', [_R(6, [15, 60], 0, 10, 5, 5, 5, 0, 0), _R(10, [15, 60], 0, 20, 5, 5, 5, 5, 5), _R(20, [15, 55], 0, 40, 10, 5, 5, 5, 5), _R(30, [15, 45], 0, 40, 10, 5, 5, 5, 5)]);
+addP('N1TR', '南山人壽不分紅一年期定期壽險附約', 'RP', 'TWD', [_R(-1, [0, 99], 0, 10, 5, 5, 5, 5, 5)]);
+addP('WOP', '南山人壽愛家保要保人豁免保險費附約（依壽險主約繳費年期）', 'RP', 'TWD', [
+  _R([2, 3], [0, 99], 0, 15, 5, 0, 0, 0, 0), _R([4, 5], [0, 99], 0, 15, 5, 5, 0, 0, 0), _R([6, 9], [0, 99], 0, 30, 5, 5, 5, 5, 5), _R([10, 14], [0, 99], 0, 40, 10, 5, 5, 5, 5), _R([15, 99], [0, 99], 0, 50, 10, 5, 5, 5, 5)]);
+addP('NAI', '南山人壽新傷害保險附約', 'AH', 'TWD', [_R(-1, [15, 40], 0, 40, 10, 5, 5, 5, 5), _R(-1, [41, 64], 0, 30, 10, 5, 5, 5, 5)]);
+addP('1HSCO', '南山人壽實現幸福部分負擔住院醫療健康保險附約', 'AH', 'TWD', [_R(-1, [0, 65], 0, 40, 10, 5, 5, 5, 5, 2), _R(-1, [66, 70], 0, 10, 10, 5, 5, 5, 5, 2)]);
+addP('1SIR', '南山人壽手握幸福手術醫療健康保險附約', 'AH', 'TWD', [_R(-1, [0, 65], 0, 40, 10, 5, 5, 5, 5, 2), _R(-1, [66, 75], 0, 10, 10, 5, 5, 5, 5, 2)]);
+addP('1HIR', '南山人壽日臻幸福住院日額健康保險附約', 'AH', 'TWD', [_R(-1, [0, 65], 0, 40, 10, 5, 5, 5, 5, 2), _R(-1, [66, 75], 0, 10, 10, 5, 5, 5, 5, 2)]);
+[['1HS', '南山人壽實踐幸福住院醫療健康保險附約'], ['1HSD', '南山人壽超實踐幸福自負額住院醫療健康保險附約']].forEach(([c, n]) =>
+  addP(c, n, 'AH', 'TWD', [_R(-1, [0, 40], 0, 40, 10, 10, 5, 5, 5, 2), _R(-1, [41, 65], 0, 25, 10, 5, 5, 5, 5, 2)]));
+addP('1TED', '南山人壽遇見幸福精選傷病保險附約', 'AH', 'TWD', [_R(-1, [0, 65], 0, 40, 10, 5, 5, 5, 5, 2)]);
+[['YPAR', '南山人壽成心相守意外傷害保險附約'], ['KPAR', '南山人壽陪童長大意外傷害保險附約'], ['PAMR', '南山人壽成實足意外傷害醫療保險附約'], ['BBMR', '南山人壽意外骨折暨傷害醫療保險附約'],
+ ['SBB', '南山人壽意外骨折及特定手術傷害保險'], ['SBBR', '南山人壽意外骨折及特定手術傷害醫療保險附約'], ['DHI', '南山人壽意外傷害醫療日額給付附加條款']]
+  .forEach(([c, n]) => addP(c, n, 'AH', 'TWD', [_R(-1, [0, 99], 0, 20, 20, 20, 20, 20, 20)]));
+// ---- 投資型／年金 ----
+addP('RVLRP', '南山人壽鑫富臻保變額壽險（目標保險費）', 'RP', 'TWD', [_R(-1, [0, 99], 0, 5, 8, 6, 6, 3, 3)]);
+addP('RVLSP', '南山人壽鑫富雙享變額壽險（躉繳）', 'SP', 'TWD', [_R(0, [0, 99], 0, 0.5, 0, 0, 0, 0, 0)]);
+addP('URVLSP', '南山人壽鑫富雙享外幣變額壽險（躉繳）', 'SP', 'USD', [_R(0, [0, 99], 0, 0.5, 0, 0, 0, 0, 0)]);
+addP('CVA', '南山人壽美滿鑫富變額年金保險', 'SP', 'TWD', [_R(0, [0, 99], 0, 0, 0, 0, 0, 0, 0)]);
+addP('UCVA', '南山人壽美滿鑫富外幣變額年金保險', 'SP', 'USD', [_R(0, [0, 99], 0, 0, 0, 0, 0, 0, 0)]);
+addP('AUISA2', '南山人壽鑫富美利2美元利率變動型年金保險（甲型）', 'SP', 'USD', [_R(0, [0, 80], 0, 0.5, 0, 0, 0, 0, 0)]);
+addP('UTISA', '南山人壽美滿龍益美元利率變動型年金保險（甲型）', 'SP', 'USD', [_R(0, [0, 80], 0, 0, 0, 0, 0, 0, 0)]);
+// ---- 外幣收付 ----
+addP('AYUPL', '南山人壽美利保倍美元利率變動型終身壽險（定期給付型）', 'RP', 'USD', [_R(0, [0, 70], 0, 2, 0, 0, 0, 0, 0), _R(2, [0, 70], 0, 4, 2, 0, 0, 0, 0)]);
+addP('ALHUPL', '南山人壽美憶南旺美元利率變動型終身保險（定期給付型）', 'RP', 'USD', [_R(6, [0, 65], 0, 15, 1, 1, 1, 1, 1), _R(10, [0, 65], 0, 20, 4, 4, 4, 4, 4), _R(20, [0, 55], 0, 30, 7, 7, 7, 7, 7)]);
+addP('SYUL', '南山人壽威美鑽美元利率變動型終身壽險（定期給付型）', 'SP', 'USD', [_R(0, [0, 85], 0, 0.5, 0, 0, 0, 0, 0)]);
+addP('SULV', '南山人壽御利臻鑽美元利率變動型終身壽險（定期給付型）', 'SP', 'USD', [_R(0, [16, 85], 0, 1.2, 0, 0, 0, 0, 0)]);
+addP('AYWUPL', '南山人壽美利享福美元利率變動型終身壽險（定期給付型）', 'RP', 'USD', [_R(6, [0, 74], 0, 15, 1, 1, 1, 1, 1), _R(10, [0, 70], 0, 20, 4, 4, 4, 4, 4), _R(20, [0, 60], 0, 30, 7, 7, 7, 7, 7)]);
+addP('NUPL5', '南山人壽美滿康順5美元終身壽險（定期給付型）', 'RP', 'USD', [_R(10, [0, 65], 0, 25, 15, 10, 5, 5, 5), _R(10, [66, 70], 0, 15, 15, 10, 5, 5, 5), _R(20, [0, 60], 0, 35, 15, 10, 5, 5, 5), _R(30, [0, 50], 0, 40, 20, 15, 10, 10, 5)]);
+addP('URSDA', '南山人壽美好康祥A型美元終身保險', 'AH', 'USD', [
+  _R(6, [0, 45], 0, 25, 10, 5, 0, 0, 0), _R(6, [46, 55], 0, 20, 10, 5, 0, 0, 0), _R(6, [56, 65], 0, 10, 5, 5, 0, 0, 0), _R(20, [0, 45], 0, 40, 15, 10, 5, 5, 5), _R(20, [46, 55], 0, 35, 15, 10, 5, 5, 5), _R(20, [56, 60], 0, 25, 10, 10, 5, 5, 5)]);
+addP('URSDB', '南山人壽美好祥B型美元終身保險', 'AH', 'USD', [
+  _R(6, [0, 45], 0, 25, 10, 5, 0, 0, 0), _R(6, [46, 55], 0, 20, 10, 5, 0, 0, 0), _R(6, [56, 65], 0, 10, 5, 5, 0, 0, 0), _R(20, [0, 45], 0, 40, 15, 10, 5, 5, 5), _R(20, [46, 55], 0, 35, 15, 10, 5, 5, 5), _R(20, [56, 60], 0, 25, 10, 10, 5, 5, 5)]);
+addP('2URSD2', '南山人壽增美康祥美元終身保險', 'AH', 'USD', [_R(2, [16, 65], 0, 3, 1, 0, 0, 0, 0)]);
+addP('2AUE5', '南山人壽美利福滿美元利率變動型還本終身保險（定期給付型）', 'RP', 'USD', [_R(2, [0, 78], 0, 3, 1, 0, 0, 0, 0)]);
+addP('NAUE', '南山人壽美利多鑫美元利率變動型還本終身保險（定期給付型）', 'RP', 'USD', [_R(6, [0, 76], 0, 10, 2, 2, 1, 1, 1), _R(10, [0, 72], 0, 16, 3, 2, 2, 2, 2)]);
+addP('ARUE3', '南山人壽樂享百歲美元利率變動型還本終身保險（定期給付型）', 'RP', 'USD', [_R(3, [0, 62], 0, 8, 1, 1, 0, 0, 0), _R(6, [0, 59], 0, 12, 3, 2, 2, 2, 2), _R(10, [0, 55], 0, 20, 5, 5, 5, 5, 5), _R(20, [0, 45], 0, 30, 8, 8, 5, 5, 5)]);
+addP('AUALE', '南山人壽年年發美元利率變動型還本終身保險（定期給付型）', 'RP', 'USD', [_R(3, [0, 80], 0, 8, 1, 1, 0, 0, 0), _R(6, [0, 76], 0, 12.5, 2, 2, 2, 2, 2), _R(10, [0, 72], 0, 20.5, 4, 4, 4, 4, 4)]);
+addP('2UI12E', '南山人壽美利聚鑫美元利率變動型養老保險（定期給付型）', 'RP', 'USD', [_R(2, [0, 80], 0, 2, 1, 0, 0, 0, 0), _R(2, [81, 85], 0, 1, 1, 0, 0, 0, 0)]);
+addP('UD', '南山人壽精美好美元精選傷病定期保險', 'AH', 'USD', [
+  _R(6, [0, 45], 0, 25, 10, 3, 1, 1, 1), _R(6, [46, 55], 0, 20, 10, 3, 1, 1, 1), _R(6, [56, 60], 0, 10, 5, 3, 1, 1, 1), _R(6, [0, 45], 1, 20, 10, 3, 1, 1, 1), _R(6, [46, 55], 1, 15, 10, 3, 1, 1, 1), _R(6, [56, 60], 1, 5, 5, 3, 1, 1, 1)]);
+
+// 行銷獎金（按實收保費%，11512）。row: [商品, 年期(-1不限/[min,max]), 年齡min, 年齡max, 集體(-1不限), %]
+const MK = [
+  ['NTL2', [10, 30], 0, 99, -1, 10], ['6AFTE3', 6, 0, 99, -1, 2], ['6ATL', 6, 0, 99, -1, 2], ['AYWTPL', 6, 0, 65, -1, 2], ['AYWTPL', 6, 66, 74, -1, 1], ['AYWTPL', 10, 0, 99, -1, 5], ['AYWTPL', 20, 0, 99, -1, 10],
+  ['STL6', 0, 0, 99, -1, 0.2], ['SULV', 0, 0, 99, -1, 0.7], ['AYUPL', 0, 0, 99, -1, 3], ['AYUPL', 2, 0, 99, -1, 5], ['2UI12E', 2, 0, 80, -1, 3], ['2UI12E', 2, 81, 85, -1, 1],
+  ['ALHUPL', 6, 0, 99, -1, 2], ['ALHUPL', 10, 0, 99, -1, 5], ['ALHUPL', 20, 0, 99, -1, 10], ['AYWUPL', 6, 0, 99, -1, 2], ['AYWUPL', 10, 0, 99, -1, 5], ['AYWUPL', 20, 0, 99, -1, 10],
+  ['ARTE', 2, 0, 99, -1, 2], ['ARTE', 6, 0, 99, -1, 3], ['ARTE', 10, 0, 99, -1, 7], ['ARTE', 15, 0, 99, -1, 9], ['SYUL', 0, 0, 99, -1, 1], ['2AUE5', 2, 0, 99, -1, 1],
+  ['NUPL5', 10, 0, 99, -1, 10], ['NUPL5', [20, 30], 0, 99, -1, 20], ['NTR2', 6, 0, 99, -1, 5], ['NTR2', [10, 30], 0, 99, -1, 15],
+  ['AUISA2', 0, 0, 99, -1, 0.5], ['OUISA', 0, 0, 99, -1, 2.5], ['UTISA', 0, 0, 99, -1, 0.2],
+  ['RVLRP', -1, 0, 99, -1, 8], ['RVLSP', 0, 0, 99, -1, 3], ['URVLSP', 0, 0, 99, -1, 3], ['CVA', 0, 0, 99, -1, 3], ['UCVA', 0, 0, 99, -1, 3],
+  ['1NHI', -1, 0, 99, -1, 10], ['1LTC', -1, 0, 99, -1, 10], ['KRLTC', [10, 20], 0, 99, -1, 10], ['TDH', -1, 0, 99, -1, 20], ['2URSD2', 2, 0, 99, -1, 7], ['2TRSD', 2, 0, 99, -1, 7],
+  ['10TDD', 10, 20, 60, 0, 20], ['10TDD', 10, 20, 60, 1, 10], ['10TSDD', 10, 20, 60, 0, 20], ['10TSDD', 10, 20, 60, 1, 10], ['10TSDD', 10, 61, 70, 0, 10], ['10TSDD', 10, 61, 70, 1, 5],
+  ['TED', 10, 0, 99, -1, 3.5], ['TED', 20, 0, 99, -1, 5], ['TED35', 10, 0, 99, -1, 3.5], ['TED35', 20, 0, 99, -1, 5], ['HLD', 10, 0, 99, -1, 10], ['HLD', 20, 0, 99, -1, 20],
+  ['NAI', -1, 15, 40, -1, 10], ['NAI', -1, 41, 64, -1, 5], ['1SIR', -1, 0, 99, -1, 10], ['1HIR', -1, 0, 99, -1, 10], ['1HSCO', -1, 0, 99, -1, 10], ['1HS', -1, 0, 99, -1, 10], ['1HSD', -1, 0, 99, -1, 10], ['1TED', -1, 0, 99, -1, 10],
+  ['SDLR2', 20, 0, 99, -1, 20], ['AOTA', -1, 0, 99, -1, 10], ['AKMS', -1, 0, 99, -1, 10], ['AAT', -1, 0, 99, -1, 10],
+];
+const _termOk = (t, term) => t === -1 || (Array.isArray(t) ? (term >= t[0] && term <= t[1]) : t === term);
+// 去掉 (G)/(S) 前綴與空白，統一代號
+const normCode = (c) => String(c || '').toUpperCase().replace(/\((G|S)\)/g, '').replace(/\s+/g, '').trim();
+const CT_BY_NORM = Object.fromEntries(Object.values(CT).map(p => [normCode(p.code), p]));
+const CT_LIST = Object.values(CT).sort((a, b) => a.code.localeCompare(b.code));
+const ctFind = (code) => CT_BY_NORM[normCode(code)] || null;
+// 查某商品在 年期／年齡／集體 下可用的費率列（可能有多個，例如 ARTE 55／65 歲還本）
+const ctRows = (code, term, age, g) => {
+  const p = ctFind(code); if (!p) return [];
+  const hit = p.rows.filter(r => _termOk(r.t, term) && age >= r.a1 && age <= r.a2 && r.g === (g || 0));
+  return hit.length ? hit : p.rows.filter(r => _termOk(r.t, term) && age >= r.a1 && age <= r.a2 && r.g === 0);
+};
+const ctTerms = (code) => { const p = ctFind(code); if (!p) return []; const s = new Set(); p.rows.forEach(r => { if (Array.isArray(r.t)) for (let i = r.t[0]; i <= Math.min(r.t[1], 30); i++) s.add(i); else if (r.t !== -1) s.add(r.t); }); if (p.rows.some(r => r.t === -1)) s.add(-1); return [...s].sort((a, b) => a - b); };
+const mkRate = (code, term, age, g) => { const c = normCode(code); const row = MK.find(m => normCode(m[0]) === c && _termOk(m[1], term) && age >= m[2] && age <= m[3] && (m[4] === -1 || m[4] === (g ? 1 : 0))); return row ? row[5] : 0; };
+// 加權保費係數：A&H（2 年期 60%、其餘 300%）；期繳 20 年↑300%、10 年 200%、6 年 100%、3 年 30%、2 年 20%；躉繳 5%
+const weightRateOf = (line, term) => {
+  if (line === 'AH') return term === 2 ? 0.6 : 3.0;
+  if (term === 0) return 0.05;
+  if (term >= 20) return 3.0; if (term >= 10) return 2.0; if (term >= 6) return 1.0; if (term >= 3) return 0.3; if (term >= 1) return 0.2;
+  return 1.0;
+};
+// 對應到舊的 PRODUCT_MAPPING 類型（讓既有的 A&H／加權／統計繼續運作）
+const legacyTypeOf = (line, term) => {
+  if (line === 'AH') return term === 2 ? 'ah_2' : 'ah_general';
+  if (term === 0) return 'one_off';
+  if (term >= 20) return 'long_20'; if (term >= 10) return 'long_10'; if (term >= 6) return 'long_6'; if (term >= 3) return 'long_3'; return 'long_2';
+};
+// 繳別：年繳／半年繳／季繳／月繳／躉繳。回傳「每期對應的月份偏移與期數」（第一保單年度）
+const PAY_MODES = { year: { label: '年繳', n: 1 }, half: { label: '半年繳', n: 2 }, quarter: { label: '季繳', n: 4 }, month: { label: '月繳', n: 12 }, single: { label: '躉繳', n: 1 } };
+// 月繳：第 1 個月收 2 期、第 2 個月 0、第 3 個月起每月 1 期；半年繳／季繳依期別落在第 1／7 月、第 1／4／7／10 月
+const payFlows = (mode) => {
+  if (mode === 'month') return [{ off: 0, k: 2 }, ...Array.from({ length: 10 }, (_, i) => ({ off: i + 2, k: 1 }))];
+  if (mode === 'quarter') return [0, 3, 6, 9].map(off => ({ off, k: 1 }));
+  if (mode === 'half') return [0, 6].map(off => ({ off, k: 1 }));
+  return [{ off: 0, k: 1 }];
+};
+// 一次算出一筆案件的各項數字（每期保費 modal 為原幣；匯率 fx 換成台幣）
+const calcCase = ({ code, term, age, g, v, mode, modal, fx }) => {
+  const rows = ctRows(code, term, age, g);
+  const row = rows.find(r => !v || r.v === v) || rows[0] || null;
+  const p = ctFind(code);
+  const rate = (p && p.cur === 'USD') ? (Number(fx) || 0) : 1;
+  const modalTwd = Math.round((Number(modal) || 0) * (rate || 1));
+  const flows = payFlows(mode);
+  const first = Math.round(modalTwd * flows[0].k);
+  const annual = Math.round(modalTwd * (PAY_MODES[mode]?.n || 1));
+  const wr = weightRateOf(p ? p.line : 'RP', term);
+  return {
+    row, rows, p, modalTwd, first, annual, weightRate: wr,
+    fycPct: row ? row.b : 0, renew: row ? row.r : [], mktPct: mkRate(code, term, age, g),
+    weighted: Math.round(first * wr), fyc: Math.round(first * (row ? row.b : 0) / 100), mkt: Math.round(first * mkRate(code, term, age, g) / 100),
+  };
+};
+
+const addMonthsDate = (ds, n) => { const [y, m, dd] = ds.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`; };
+// 每筆案件的 FYC：有新費率表的案件用 fycPct，舊案件用舊的概估轉換率；一律乘 1.1（實領＝FYC×1.1，所有獎金制度通用）
+const recFYCraw = (r) => (r.fycPct != null) ? (r.premium || 0) * r.fycPct / 100 : recFYC(r);
+const recFYC = (r) => recFYCraw(r) * FYC_MULT;
+const recMkt = (r) => (r.premium || 0) * (r.mktPct || 0) / 100;
+const recFYCM = (r) => recFYC(r) + recMkt(r); // 優培等「FYC＋行銷獎金」門檻用
+
 const PRODUCT_TYPES_OPTIONS = Object.entries(PRODUCT_MAPPING).map(([key, val]) => ({ code: key, ...val }));
 const INITIAL_DOCS = [
   { id: 1, tag: '行政', title: '115年 上半年競賽辦法詳解', date: '01月02日', color: 'bg-red-100 text-red-700' },
@@ -547,7 +809,7 @@ const MobileDashboardView = ({ team, records, season, setSeason, activeTargets, 
   if (isRoot) options.push({ key: 'district', label: '政翰區' });
   const curOpt = options.find(o => o.key === scope) || options[0];
 
-  const roleOf = (m) => (season === 'H2' && H2_ROLE_MAPPING[m.name]) ? H2_ROLE_MAPPING[m.name] : m.role;
+  const roleOf = (m) => contestRoleOverride(m, season) || m.role;
   const targetOf = (m) => activeTargets[roleOf(m)] || activeTargets['業務代表'];
 
   const members = useMemo(() => {
@@ -569,13 +831,13 @@ const MobileDashboardView = ({ team, records, season, setSeason, activeTargets, 
       if (!r.agentId || !ids.has(String(r.agentId)) || !r.date) return;
       const rm = r.date.substring(0, 7);
       const w = (r.weightedC ?? r.weighted) || 0, p = r.premium || 0;
-      if (trendMap[rm]) { trendMap[rm].weighted += w; trendMap[rm].premium += p; trendMap[rm].cases += 1; }
+      if (trendMap[rm]) { trendMap[rm].weighted += w; trendMap[rm].premium += p; trendMap[rm].cases += (r._inst ? 0 : 1); }
       if (rm < currentStart || rm > viewMonth) return;
-      weighted += w; premium += p; cases.a += 1;
+      weighted += w; premium += p; cases.a += (r._inst ? 0 : 1);
       const pr = per[String(r.agentId)]; if (pr) { pr.w += w; pr.p += p; }
       if (rm === viewMonth) {
-        cases.m += 1; mWeighted += w; mPremium += p;
-        mFYC += p * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0);
+        cases.m += (r._inst ? 0 : 1); mWeighted += w; mPremium += p;
+        mFYC += recFYC(r);
         if (r.typeCode === 'one_off') sp += p; else if (r.isAH) ah += p; else rp += p;
         if (pr) pr.mw += w;
       }
@@ -593,7 +855,7 @@ const MobileDashboardView = ({ team, records, season, setSeason, activeTargets, 
     return { weighted, premium, cases, mWeighted, mPremium, mFYC, ah, rp, sp, per: Object.values(per), tgt, trend };
   }, [members, records, currentMonths, currentStart, viewMonth, activeTargets, season, curOpt.key]);
 
-  const hasAct = season === 'H2' && d.tgt.peakAct > 0;
+  const hasAct = seasonIsH2(season) && d.tgt.peakAct > 0;
   const pctPeak = d.tgt.peak ? Math.min(100, (d.weighted / d.tgt.peak) * 100) : 0;
   const pctSummit = d.tgt.summit ? Math.min(100, (d.weighted / d.tgt.summit) * 100) : 0;
   const idx = currentMonths.findIndex(m => m.value === viewMonth);
@@ -644,8 +906,8 @@ const MobileDashboardView = ({ team, records, season, setSeason, activeTargets, 
           <button onClick={() => shift(1)} disabled={idx >= currentMonths.length - 1} className="w-9 h-10 flex items-center justify-center text-white/70 disabled:opacity-25"><ChevronRight size={16} /></button>
         </div>
         <div className="flex rounded-2xl border border-white/10 bg-white/[0.07] p-0.5">
-          {[['H1', '上半年'], ['H2', '下半年']].map(([k, l]) => (
-            <button key={k} onClick={() => setSeason(k)} className={`px-3 py-2 text-[12px] font-bold rounded-[14px] transition ${season === k ? 'bg-white text-gray-900' : 'text-white/55'}`}>{l}</button>
+          {SEASON_LIST.map(k => [k, SEASONS[k].btn]).map(([k, l]) => (
+            <button key={k} onClick={() => setSeason(k)} className={`px-2 py-2 text-[11px] font-bold rounded-[14px] transition ${season === k ? 'bg-white text-gray-900' : 'text-white/55'}`}>{l}</button>
           ))}
         </div>
       </div>
@@ -791,11 +1053,11 @@ const DesktopDashboardView = ({ stats, season, setSeason, viewMonth, setViewMont
       <div className="flex items-center justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight leading-none">業績儀表板</h1>
-          <p className="text-[12px] text-white/45 mt-1.5">{season === 'H1' ? '115年 上半年高峰／極峰競賽 · 115/01/02 – 06/15' : '115年 下半年新高峰／新極峰競賽 · 115/07/01 – 12/31'}</p>
+          <p className="text-[12px] text-white/45 mt-1.5">{SEASONS[season].title} · {SEASONS[season].range}</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex rounded-xl border border-white/10 bg-white/[0.07] p-0.5">
-            {[['H1', '上半年'], ['H2', '下半年']].map(([k, l]) => (
+            {SEASON_LIST.map(k => [k, SEASONS[k].btn]).map(([k, l]) => (
               <button key={k} onClick={() => setSeason(k)} className={`px-3 py-1.5 text-[12px] font-bold rounded-[10px] transition ${season === k ? 'bg-white text-gray-900' : 'text-white/55'}`}>{l}</button>
             ))}
           </div>
@@ -846,7 +1108,7 @@ const DesktopDashboardView = ({ stats, season, setSeason, viewMonth, setViewMont
           <div className="flex items-center gap-2 mb-2 shrink-0">
             <Crown className="text-amber-400" size={18} />
             <h3 className="font-bold text-[15px]">極豐榮譽榜</h3>
-            <span className="text-[11px] text-white/40">{season === 'H2' ? '加權／實收任一達標即合格' : '加權＋A&H 達標'}</span>
+            <span className="text-[11px] text-white/40">{seasonIsH2(season) ? '加權／實收任一達標即合格' : '加權＋A&H 達標'}</span>
           </div>
           <div className="grid grid-cols-[28px_minmax(130px,1.1fr)_64px_92px_minmax(0,1.5fr)_minmax(0,1.5fr)] gap-3 px-2 pb-1.5 text-[10px] font-bold text-white/35 shrink-0">
             <span className="text-center">#</span><span>同仁</span><span className="text-center">件數 月/累</span><span className="text-right">當月加權</span><span>高峰進度</span><span>極峰進度</span>
@@ -854,8 +1116,8 @@ const DesktopDashboardView = ({ stats, season, setSeason, viewMonth, setViewMont
           <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar divide-y divide-white/[0.06]">
             {stats.memberStats.map((member, index) => {
               const { targets } = member;
-              const hasAP = season === 'H2' && targets.peak.actualPremium > 0;
-              const hasAS = season === 'H2' && targets.summit.actualPremium > 0;
+              const hasAP = seasonIsH2(season) && targets.peak.actualPremium > 0;
+              const hasAS = seasonIsH2(season) && targets.summit.actualPremium > 0;
               const pW = pct(member.totalWeighted, targets.peak.total), sW = pct(member.totalWeighted, targets.summit.total);
               const pA = hasAP ? pct(member.totalPremium, targets.peak.actualPremium) : 0, sA = hasAS ? pct(member.totalPremium, targets.summit.actualPremium) : 0;
               const pAH = pct(member.ahWeighted, targets.peak.ah), sAH = pct(member.ahWeighted, targets.summit.ah);
@@ -870,7 +1132,7 @@ const DesktopDashboardView = ({ stats, season, setSeason, viewMonth, setViewMont
                     <Avatar name={member.name} size={30} />
                     <div className="min-w-0">
                       <p className="text-[13px] font-bold truncate">{member.name}</p>
-                      <p className="text-[10px] text-white/40 truncate">{member.role}{season === 'H2' && H2_ROLE_MAPPING[member.name] ? ' (特)' : ''}</p>
+                      <p className="text-[10px] text-white/40 truncate">{member.role}{member.special ? ' (特)' : ''}</p>
                     </div>
                   </div>
                   <span className="text-center text-[13px] tabular-nums"><b>{member.casesMonth}</b><span className="text-white/35"> / {member.casesTotal}</span></span>
@@ -916,9 +1178,9 @@ const DesktopDashboardView = ({ stats, season, setSeason, viewMonth, setViewMont
 const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardTargets, loggedInUser, onSearch }) => {
   const [selectedManagerId, setSelectedManagerId] = useState('');
   
-  const currentMonths = season === 'H1' ? AVAILABLE_MONTHS_H1 : AVAILABLE_MONTHS_H2;
-  const currentStart = season === 'H1' ? COMPETITION_START_H1 : COMPETITION_START_H2;
-  const activeTargets = season === 'H1' ? rankTargets.H1 : rankTargets.H2;
+  const currentMonths = SEASONS[season].months;
+  const currentStart = SEASONS[season].start;
+  const activeTargets = seasonTargets(rankTargets, season);
 
   const [viewMonth, setViewMonth] = useState(() => {
     const current = getCurrentMonth();
@@ -959,10 +1221,10 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
 
     const memberStats = team.map(member => {
       let effectiveRole = member.role;
-      if (season === 'H2' && H2_ROLE_MAPPING[member.name]) {
-         effectiveRole = H2_ROLE_MAPPING[member.name];
-      }
+      const special = contestRoleOverride(member, season);
+      if (special) effectiveRole = special;
       return {
+        special: !!special,
         id: member.id,
         name: member.name,
         role: effectiveRole,
@@ -989,7 +1251,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
       
       if (monthlyStats[recMonthSimple] && currentMonths.some(m => m.value === recMonthFull)) {
         monthlyStats[recMonthSimple].totalWeighted += ((record.weightedC ?? record.weighted) || 0);
-        monthlyStats[recMonthSimple].cases += 1;
+        monthlyStats[recMonthSimple].cases += (record._inst ? 0 : 1);
         if (record.isAH) monthlyStats[recMonthSimple].ahWeighted += ((record.weightedC ?? record.weighted) || 0);
       }
 
@@ -1013,13 +1275,13 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
       if (idx !== -1) {
         memberStats[idx].totalWeighted += weighted;
         memberStats[idx].totalPremium += premium;
-        memberStats[idx].casesTotal += 1;
+        memberStats[idx].casesTotal += (record._inst ? 0 : 1);
         if (record.isAH) memberStats[idx].ahWeighted += weighted;
 
         if (isCurrentViewMonth) {
           memberStats[idx].monthWeighted += weighted;
           memberStats[idx].monthAH += weighted;
-          memberStats[idx].casesMonth += 1;
+          memberStats[idx].casesMonth += (record._inst ? 0 : 1);
         }
 
         if (unitMemberIds.has(memberStats[idx].id)) {
@@ -1030,8 +1292,8 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
     });
 
     let unitRole = currentManager ? currentManager.role : '業務襄理';
-    if (currentManager && season === 'H2' && H2_ROLE_MAPPING[currentManager.name]) {
-        unitRole = H2_ROLE_MAPPING[currentManager.name];
+    if (currentManager && contestRoleOverride(currentManager, season)) {
+        unitRole = contestRoleOverride(currentManager, season);
     }
     const unitTarget = activeTargets[unitRole] || activeTargets['業務襄理'];
     const unitPeakProgress = Math.min(100, (unitTotalWeighted / unitTarget.peak.total) * 100);
@@ -1039,8 +1301,8 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
     // 實收標的達成率：用「實收保費目標」(targets.peak.actualPremium / targets.summit.actualPremium) 當分母，
     // 這是跟每位成員列表裡「實收」那一行同一套既有欄位、同一套算法，不是另外發明的參考數字。
     // 這個欄位只有115下半年(H2)才會設定，H1或沒設定實收目標時就不顯示。
-    const unitHasActualPeak = season === 'H2' && unitTarget.peak.actualPremium > 0;
-    const unitHasActualSummit = season === 'H2' && unitTarget.summit.actualPremium > 0;
+    const unitHasActualPeak = seasonIsH2(season) && unitTarget.peak.actualPremium > 0;
+    const unitHasActualSummit = seasonIsH2(season) && unitTarget.summit.actualPremium > 0;
     const unitPeakPremiumProgress = unitHasActualPeak ? Math.min(100, (unitTotalPremium / unitTarget.peak.actualPremium) * 100) : 0;
     const unitSummitPremiumProgress = unitHasActualSummit ? Math.min(100, (unitTotalPremium / unitTarget.summit.actualPremium) * 100) : 0;
 
@@ -1076,19 +1338,18 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
           <div className="flex items-center gap-3 mb-2 flex-wrap">
              <span className="bg-amber-500 text-black px-3 py-1 rounded-full text-xs font-bold tracking-wider">競賽進行中</span>
              <span className="text-gray-400 text-sm font-mono">
-                {season === 'H1' ? '115/01/02 - 115/06/15' : '115/07/01 - 115/12/31'}
+                {SEASONS[season].range}
              </span>
              {/* 賽季切換器 */}
              <div className="flex bg-gray-800 rounded-lg p-1 border border-gray-700 ml-0 md:ml-4">
-               <button onClick={() => setSeason('H1')} className={`px-3 py-1 text-xs font-bold rounded-md transition ${season === 'H1' ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-white'}`}>H1 上半年</button>
-               <button onClick={() => setSeason('H2')} className={`px-3 py-1 text-xs font-bold rounded-md transition ${season === 'H2' ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-white'}`}>H2 下半年</button>
+               {SEASON_LIST.map(k => <button key={k} onClick={() => setSeason(k)} className={`px-3 py-1 text-xs font-bold rounded-md transition ${season === k ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-white'}`}>{SEASONS[k].btn}</button>)}
              </div>
           </div>
           <h2 className="text-3xl md:text-4xl font-bold font-serif tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-amber-200 to-yellow-500">
-            {season === 'H1' ? '115年 上半年高峰/極峰競賽' : '115年 下半年新高峰/新極峰競賽'}
+            {SEASONS[season].title}
           </h2>
           <p className="text-gray-400 mt-2 text-sm">
-            {season === 'H1' ? '目標明確，全力衝刺。A&H 為勝負關鍵。' : '全新標準，全力衝刺！加權保費與實收保費任一達標即可，職級突破享雙倍榮耀。'}
+            {SEASONS[season].tagline}
           </p>
         </div>
         <div className="relative z-10 flex gap-4 text-center">
@@ -1140,7 +1401,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
             <div className="flex items-center gap-2">
                 <Crown className="text-amber-500" size={20}/>
                 <h3 className="font-bold text-gray-800">極豐榮譽榜</h3>
-                {season === 'H2' && <span className="text-[10px] text-gray-400 font-normal">（加權保費／實收保費 任一達標即算合格）</span>}
+                {seasonIsH2(season) && <span className="text-[10px] text-gray-400 font-normal">（加權保費／實收保費 任一達標即算合格）</span>}
             </div>
             <div className="flex items-center gap-2">
                 <span className="text-xs text-gray-500 font-bold">檢視月份:</span>
@@ -1171,8 +1432,8 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
             <tbody className="divide-y divide-gray-50 text-sm">
               {stats.memberStats.map((member, index) => {
                 const { targets } = member;
-                const hasActualPeak = season === 'H2' && targets.peak.actualPremium > 0;
-                const hasActualSummit = season === 'H2' && targets.summit.actualPremium > 0;
+                const hasActualPeak = seasonIsH2(season) && targets.peak.actualPremium > 0;
+                const hasActualSummit = seasonIsH2(season) && targets.summit.actualPremium > 0;
 
                 const peakTotalPct = calculateProgress(member.totalWeighted, targets.peak.total);
                 const peakAHPct = calculateProgress(member.ahWeighted, targets.peak.ah);
@@ -1203,7 +1464,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
                         </span>
                         <span className="text-xs text-gray-400">
                           {member.role}
-                          {season === 'H2' && H2_ROLE_MAPPING[member.name] && <span className="ml-1 text-indigo-500">(特)</span>}
+                          {member.special && <span className="ml-1 text-indigo-500">(特)</span>}
                         </span>
                       </div>
                     </td>
@@ -1213,7 +1474,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
                       <div className="flex flex-col">
                         <span className="font-bold text-indigo-600 font-mono">{formatMoney(member.totalWeighted)}</span>
                         <span className="text-xs text-emerald-600 font-mono">{formatMoney(member.ahWeighted)} (AH)</span>
-                        {season === 'H2' && <span className="text-xs text-gray-400 font-mono">{formatMoney(member.totalPremium)} (實收)</span>}
+                        {seasonIsH2(season) && <span className="text-xs text-gray-400 font-mono">{formatMoney(member.totalPremium)} (實收)</span>}
                       </div>
                     </td>
                     <td className="px-6 py-4 border-l border-gray-100">
@@ -1232,7 +1493,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
                             <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full rounded-full ${peakByActual ? 'bg-emerald-500' : 'bg-cyan-400'}`} style={{width: `${peakActualPct}%`}}></div></div>
                           </>
                         )}
-                        {isPeakQualified && <div className="text-right mt-1"><span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">{season === 'H2' ? '新高峰達標' : '已達標'}</span></div>}
+                        {isPeakQualified && <div className="text-right mt-1"><span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">{SEASONS[season].peakDone}</span></div>}
                       </div>
                     </td>
                     <td className="px-6 py-4">
@@ -1251,7 +1512,7 @@ const Dashboard = ({ team, records, season, setSeason, rankTargets, doubleAwardT
                             <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full rounded-full ${summitByActual ? 'bg-amber-500' : 'bg-yellow-300'}`} style={{width: `${summitActualPct}%`}}></div></div>
                           </>
                         )}
-                        {isSummitQualified && <div className="text-right mt-1"><span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">{season === 'H2' ? '新極峰達成' : '極峰達成'}</span></div>}
+                        {isSummitQualified && <div className="text-right mt-1"><span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">{SEASONS[season].summitDone}</span></div>}
                         {isDoubleQualified && <div className="text-right mt-1"><span className="text-[10px] bg-fuchsia-100 text-fuchsia-700 px-1.5 py-0.5 rounded font-bold">主管雙倍獎達標</span></div>}
                       </div>
                     </td>
@@ -2047,7 +2308,7 @@ const ActivityDashboard = ({ team, activities, records, user, season, loggedInUs
   // 個人目標自動換算成每日／每月活動量目標 (只對自己顯示)
   const planMonth = getCurrentMonth();
   const effGoals = useEffectiveGoals(loggedInUser?.id, planMonth);
-  const currentMonths = season === 'H1' ? AVAILABLE_MONTHS_H1 : AVAILABLE_MONTHS_H2;
+  const currentMonths = SEASONS[season].months;
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const plan = useMemo(() => (loggedInUser && selectedAgentId && String(selectedAgentId) === String(loggedInUser.id))
     ? computeActivityPlan({ goals: effGoals.goals, month: planMonth }) : null,
@@ -2187,7 +2448,7 @@ const ActivityDashboard = ({ team, activities, records, user, season, loggedInUs
     const monthRecords = records.filter(r => r.agentId === selectedAgentId && r.date >= periodRange.start && r.date <= periodRange.end);
     const totalPremium = monthRecords.reduce((sum, r) => sum + (r.premium || 0), 0);
     // FYC = 實收保費 × 佣金轉換率，代表實際收入估算，不是競賽用的加權保費
-    const getCommission = (r) => (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0);
+    const getCommission = (r) => recFYC(r);
     const totalFYC = monthRecords.reduce((sum, r) => sum + getCommission(r), 0);
 
     let rpPremium = 0, rpCases = 0, rpFYC = 0;
@@ -2198,11 +2459,11 @@ const ActivityDashboard = ({ team, activities, records, user, season, loggedInUs
        const p = r.premium || 0;
        const fyc = getCommission(r);
        if (r.typeCode === 'one_off') {
-          spPremium += p; spCases += 1; spFYC += fyc;
+          spPremium += p; spCases += (r._inst ? 0 : 1); spFYC += fyc;
        } else if (r.isAH) {
-          ahPremium += p; ahCases += 1; ahFYC += fyc;
+          ahPremium += p; ahCases += (r._inst ? 0 : 1); ahFYC += fyc;
        } else {
-          rpPremium += p; rpCases += 1; rpFYC += fyc;
+          rpPremium += p; rpCases += (r._inst ? 0 : 1); rpFYC += fyc;
        }
     });
 
@@ -2239,7 +2500,7 @@ const ActivityDashboard = ({ team, activities, records, user, season, loggedInUs
       const monthRecords = records.filter(r => r.agentId === selectedAgentId && r.date.startsWith(m));
       const monthActivities = activities.filter(a => a.agentId === selectedAgentId && a.date && a.date.startsWith(m));
       const weighted = monthRecords.reduce((s, r) => s + (r.weighted || 0), 0);
-      const fyc = monthRecords.reduce((s, r) => s + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0);
+      const fyc = monthRecords.reduce((s, r) => s + recFYC(r), 0);
       const points = monthActivities.reduce((s, a) => {
         let dayScore = 0;
         Object.keys(ALL_ACTIVITY_WEIGHTS).forEach(k => { if (a[k]) dayScore += (a[k] || 0) * ALL_ACTIVITY_WEIGHTS[k].score; });
@@ -3900,9 +4161,9 @@ const getQualityStages = (member, records) => {
   const since = (cy - sy) * 12 + (cm - sm);
   const curStage = since < 0 ? -1 : Math.min(3, Math.floor(since / 3));
   const stages = [0, 1, 2, 3].map(i => {
-    const months = [0, 1, 2].map(j => monthOf(i * 3 + j));
+    const months = qStageMonths(start, i);
     const rs = (records || []).filter(r => r.agentId === member.id && months.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單');
-    const fyc = Math.round(rs.reduce((sum, r) => sum + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0));
+    const fyc = Math.round(rs.reduce((sum, r) => sum + recFYCM(r), 0));
     const ins = getQualityInsured(records, member.id, start, i);
     return { i, months, fyc, fycTarget: QUALITY_TALENT_THRESHOLDS.fyc, insured: ins.count, insTarget: ins.target, cumulative: ins.cumulative, state: i < curStage ? 'past' : i === curStage ? 'current' : 'future' };
   });
@@ -3912,7 +4173,12 @@ const getQualityStages = (member, records) => {
   const licenses = QUALITY_LICENSES.map(l => ({ ...l, date: lic[l.k] || '', deadline: newRule ? deadlineOf(l.within) : '', late: !!(newRule && l.within && lic[l.k] && lic[l.k] > deadlineOf(l.within)) }));
   const all = licenses.every(l => l.date);
   const high = all && newRule && licenses.every(l => !l.within || (l.date && l.date <= l.deadline));
-  return { start, stages, curStage, licenses, reward: high ? 10000 : all ? 6000 : 0, registered: member.promotionDates?.registered || '' };
+  const supDate = member.promotionDates?.supervisor || '';
+  const totalFyc = qTotalFyc(records, member.id, start);
+  const mkt = Number(member.qualityMarketingBonus) || 0;
+  const grand = { eligible: start >= QUALITY_GRAND_START, fyc: totalFyc, mkt, total: totalFyc + mkt, target: QUALITY_GRAND_TARGET, supervisor: !!supDate, reward: QUALITY_GRAND_REWARD };
+  grand.hit = grand.eligible && grand.total >= grand.target && grand.supervisor;
+  return { start, stages, curStage, licenses, reward: high ? 10000 : all ? 6000 : 0, registered: member.promotionDates?.registered || '', v2: isQualityV2(start), grand };
 };
 
 const OvDonut = ({ parts, size = 150, centerTop, centerBottom, thickness = 18 }) => {
@@ -4407,9 +4673,10 @@ const makeUnitResolver = (orgTeam, leader) => {
 };
 
 const contestCompleters = (members, team, records, rankTargets, year, half) => {
-  if (year !== 2026) return null; // 目前只有 115 年的競賽標準
-  const range = half === 'H1' ? [`${year}-01-02`, `${year}-06-15`] : [`${year}-07-01`, `${year}-12-15`];
-  const targets = (half === 'H1' ? rankTargets && rankTargets.H1 : rankTargets && rankTargets.H2) || {};
+  if (year !== 2026 && year !== 2027) return null; // 115 年（舊標準）與 116 年（單一標準）
+  const sk = year === 2027 ? (half === 'H1' ? 'N1' : 'N2') : half;
+  const range = year === 2027 ? (half === 'H1' ? ['2027-01-01', '2027-06-30'] : ['2027-07-01', '2027-12-31']) : (half === 'H1' ? [`${year}-01-02`, `${year}-06-15`] : [`${year}-07-01`, `${year}-12-15`]);
+  const targets = seasonTargets(rankTargets, sk);
   const memberIds = new Set(members.map(m => String(m.id)));
   const recs = records.filter(r => (r.status || '已發單') === '已發單' && r.date >= range[0] && r.date <= range[1]);
   const sum = (people) => {
@@ -4417,10 +4684,10 @@ const contestCompleters = (members, team, records, rankTargets, year, half) => {
     const rr = recs.filter(r => ids.has(String(r.agentId)));
     return { w: rr.reduce((s, r) => s + ((r.weightedC ?? r.weighted) || 0), 0), ah: rr.filter(r => r.isAH).reduce((s, r) => s + ((r.weightedC ?? r.weighted) || 0), 0), prem: rr.reduce((s, r) => s + (r.premium || 0), 0) };
   };
-  const roleOf = (m) => (half === 'H2' && H2_ROLE_MAPPING[m.name]) || m.role;
+  const roleOf = (m) => contestRoleOverride(m, sk) || m.role;
   const ok = (agg, role) => {
     const t = (targets[role] || {}).peak; if (!t) return false;
-    if (half === 'H1') return agg.w >= t.total && (!t.ah || agg.ah >= t.ah);
+    if (sk === 'H1') return agg.w >= t.total && (!t.ah || agg.ah >= t.ah);
     return agg.w >= t.total || (t.actualPremium > 0 && agg.prem >= t.actualPremium);
   };
   const done = new Set();
@@ -4428,8 +4695,8 @@ const contestCompleters = (members, team, records, rankTargets, year, half) => {
     const role = roleOf(m);
     if (ok(sum([m]), role)) done.add(String(m.id)); // 個績
     if (MANAGER_RANKS.includes(role)) {
-      const unit = getUnitMembers(team, m, half).filter(u => memberIds.has(String(u.id)) || String(u.id) === String(m.id));
-      if (unit.length > 1 && ok(sum(getUnitMembers(team, m, half)), role)) done.add(String(m.id)); // 組績
+      const unit = getUnitMembers(team, m, sk).filter(u => memberIds.has(String(u.id)) || String(u.id) === String(m.id));
+      if (unit.length > 1 && ok(sum(getUnitMembers(team, m, sk)), role)) done.add(String(m.id)); // 組績
     }
   });
   return done.size;
@@ -4453,8 +4720,8 @@ const calcAnnualMetrics = ({ members, headMembers, leader, orgTeam, team, record
   o.totPrem = o.rpPrem + o.ahPrem + o.spPrem;
   o.rpW = sumBy('rp', r => r.weighted || 0); o.ahW = sumBy('ah', r => r.weighted || 0); o.spW = sumBy('sp', r => r.weighted || 0);
   o.totW = o.rpW + o.ahW + o.spW;
-  o.fyc = recs.reduce((s, r) => s + (r.premium || 0) * ((PRODUCT_MAPPING[r.typeCode] && PRODUCT_MAPPING[r.typeCode].commissionRate) || 0), 0);
-  o.cases = recs.length;
+  o.fyc = recs.reduce((s, r) => s + recFYC(r), 0);
+  o.cases = recs.filter(r => !r._inst).length;
   o.insured = new Set(recs.map(r => (r.insuredName || '').trim()).filter(Boolean)).size;
   const heads = headsAt(endDate);
   const hc = headcountAt(heads, endDate);
@@ -5907,12 +6174,12 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
   const monthTotal = actRows.reduce((s, r) => s + r.month, 0);
 
   // ---- 競賽 ----
-  const seasonMonths = (season === 'H1' ? AVAILABLE_MONTHS_H1 : AVAILABLE_MONTHS_H2).map(m => m.value);
-  const targets = (season === 'H1' ? rankTargets?.H1 : rankTargets?.H2) || {};
+  const seasonMonths = SEASONS[season].months.map(m => m.value);
+  const targets = seasonTargets(rankTargets, season);
   // 組績：每個組長一列（政翰自己 + 起算日當天不是主任以上的人），目標用組長職級
   const unitLeaders = useMemo(() => members.filter(m => String(m.id) === String(loggedInUser?.id) || !wasRepAtSeasonStart(m, season)), [members, season, loggedInUser?.id]);
   const contestRows = useMemo(() => {
-    const roleFor = (m) => (season === 'H2' && H2_ROLE_MAPPING[m.name]) ? H2_ROLE_MAPPING[m.name] : m.role;
+    const roleFor = (m) => contestRoleOverride(m, season) || m.role;
     const sumOf = (uids) => {
       let w = 0, p = 0, aw = 0;
       distRecords.forEach(r => { if (uids.has(String(r.agentId)) && seasonMonths.includes((r.date || '').slice(0, 7))) { const rw = (r.weightedC ?? r.weighted) || 0; w += rw; p += r.premium || 0; if (r.isAH) aw += rw; } });
@@ -5929,11 +6196,11 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
         const tt = t[k] || {};
         const gW = Math.max(0, (tt.total || 0) - w);
         const gAH = season === 'H1' ? Math.max(0, (tt.ah || 0) - aw) : 0;
-        const hasA = season === 'H2' && tt.actualPremium > 0;
+        const hasA = seasonIsH2(season) && tt.actualPremium > 0;
         const gP = hasA ? Math.max(0, tt.actualPremium - p) : null;
         const done = season === 'H1' ? (gW === 0 && gAH === 0) : (gW === 0 || (hasA && gP === 0));
         let main = gW, via = '加權';
-        if (season === 'H2' && hasA && (p / tt.actualPremium) > (w / (tt.total || 1))) { main = gP; via = '實收'; }
+        if (seasonIsH2(season) && hasA && (p / tt.actualPremium) > (w / (tt.total || 1))) { main = gP; via = '實收'; }
         return { done, gW, gAH, gP, hasA, main, via, target: tt.total || 0, targetP: tt.actualPremium || 0, targetAH: tt.ah || 0 };
       };
       return { m, role, w, p, aw, t, pk, sm, gp: gapOf('peak'), gs: gapOf('summit') };
@@ -5985,7 +6252,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
   // ---- 個人目標 ----
   const myRecs = distRecords.filter(r => String(r.agentId) === String(loggedInUser.id) && (r.date || '').startsWith(month));
   const mySales = myRecs.reduce((s, r) => s + (goals.salesBasis === 'premium' ? (r.premium || 0) : (r.weighted || 0)), 0);
-  const myIncome = myRecs.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0);
+  const myIncome = myRecs.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + recFYC(r), 0);
   const myRecruit = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitRegistered || 0), 0);
   const myExam = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitExam || 0), 0);
 
@@ -6029,7 +6296,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
       const isDefault = !raw;
       const myR = distRecords.filter(r => String(r.agentId) === String(m.id) && (r.date || '').startsWith(month));
       const sales = myR.reduce((sum, r) => sum + (r.premium || 0), 0);
-      const income = myR.filter(r => (r.status || '已發單') === '已發單').reduce((sum, r) => sum + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0);
+      const income = myR.filter(r => (r.status || '已發單') === '已發單').reduce((sum, r) => sum + recFYC(r), 0);
       const myActs = (activities || []).filter(a => String(a.agentId) === String(m.id) && a.month === month);
       const rec = myActs.reduce((sum, a) => sum + (a.recruitRegistered || 0), 0);
       const examDone = myActs.reduce((sum, a) => sum + (a.recruitExam || 0), 0);
@@ -6235,7 +6502,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
           </div>
           {open && det && (
             <div className="ml-[44px] mt-2 rounded-xl border border-white/10 bg-white/[0.04] p-3 space-y-3">
-              <p className="text-[11.5px] text-white/50">優培起始 {det.start}{det.registered ? `・登錄日 ${det.registered}` : ''}{isQualityNewRule(det.start) ? '・新制（被保險人數階段累計）' : '・舊制（每階段各算）'}</p>
+              <p className="text-[11.5px] text-white/50">優培起始 {det.start}{det.registered ? `・登錄日 ${det.registered}` : ''}{det.v2 ? '・優培2.0（第1階段併算參訓前一個月）' : isQualityNewRule(det.start) ? '・新制（被保險人數階段累計）' : '・舊制（每階段各算）'}</p>
               <div className="grid grid-cols-4 gap-2">
                 {det.stages.map(st => {
                   const fm = st.fyc >= st.fycTarget, im = st.insured >= st.insTarget;
@@ -6249,6 +6516,12 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
                   );
                 })}
               </div>
+              {det.grand.eligible && (
+                <div className="rounded-lg border border-white/10 p-2">
+                  <p className="text-[11.5px] text-white/50 flex justify-between"><span>大滿貫獎金（12 萬）</span><span className={det.grand.hit ? 'text-emerald-300 font-bold' : ''}>{det.grand.hit ? '條件已達成' : '尚未達成'}</span></p>
+                  <p className="text-[11.5px] tabular-nums mt-1 text-white/75">累積 FYC{det.grand.mkt ? '＋行銷獎金' : ''} {gapFmt(det.grand.total)}<span className="text-white/35"> / {gapFmt(det.grand.target)}</span>・委任主任 {det.grand.supervisor ? '✓' : '未填'}</p>
+                </div>
+              )}
               <div>
                 <p className="text-[11.5px] text-white/50 mb-1.5 flex justify-between"><span>證照</span><span className={det.reward ? 'text-emerald-300 font-bold' : ''}>{det.reward ? `專業獎金可領 ${det.reward.toLocaleString()} 元` : '專業獎金尚未達成'}</span></p>
                 <div className="flex flex-wrap gap-1.5">
@@ -6317,7 +6590,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
         {sections.map(([k, l, Ic]) => (
           <button key={k} type="button" onClick={() => setSection(k)} className={`flex items-center gap-2.5 px-3 h-11 rounded-xl text-[14px] font-semibold text-left transition ${section === k ? 'bg-blue-500/20 border border-blue-400/50 text-white shadow-[0_0_16px_rgba(59,130,246,.35)]' : 'text-white/65 hover:bg-white/[0.06] border border-transparent'}`}><Ic size={17} />{l}</button>
         ))}
-        <div className="mt-auto px-2 pb-1 pt-3 text-[11px] text-white/40 border-t border-white/10">政翰區 · {members.length} 人<br />{season === 'H1' ? '上半年' : '下半年'}競賽</div>
+        <div className="mt-auto px-2 pb-1 pt-3 text-[11px] text-white/40 border-t border-white/10">政翰區 · {members.length} 人<br />{SEASONS[season].label}競賽</div>
       </aside>
 
       <section className="min-h-0 min-w-0 flex flex-col gap-3">
@@ -6485,7 +6758,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
         )}
         {section === 'contest' && (
           <div className="grid grid-cols-[1fr_280px] gap-3 flex-1 min-h-0">
-            <Panel title={`${season === 'H1' ? '上半年高峰/極峰' : '下半年新高峰/新極峰'}組績競賽差額`} icon={Trophy} tone="text-amber-300" right={<span className="text-[11px] text-white/45">{season === 'H1' ? '加權＋A&H 皆須達標' : '加權／實收任一達標即可'}</span>}>{gapTable}</Panel>
+            <Panel title={`${SEASONS[season].short}組績競賽差額`} icon={Trophy} tone="text-amber-300" right={<span className="text-[11px] text-white/45">{season === 'H1' ? '加權＋A&H 皆須達標' : '加權／實收任一達標即可'}</span>}>{gapTable}</Panel>
             <div className="flex flex-col gap-3 min-h-0">
               <KPI icon={Trophy} label="已達新高峰" value={peakDone} unit="組" sub={`共 ${contestRows.length} 組`} color="#fbbf24" />
               <KPI icon={Crown} label="已達新極峰" value={contestRows.filter(r => r.gs.done).length} unit="組" sub={`共 ${contestRows.length} 組`} color="#fb923c" />
@@ -6844,8 +7117,182 @@ const RecruitmentDashboard = ({ recruits, team, user }) => {
 
 // --- Sales Entry ---
 // --- 手機版：業績回報（深色玻璃風）---
-const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete, onMarkIssued, issuingId, onSearch, onBatch }) => {
+// ===== 收入明細：逐月實收／加權／FYC／實領（×1.1）／行銷獎金／續年度服務報酬／組織津貼 =====
+const yearFlows = (mode, y) => y === 1 ? payFlows(mode) : (mode === 'month' ? Array.from({ length: 12 }, (_, i) => ({ off: i, k: 1 })) : mode === 'quarter' ? [0, 3, 6, 9].map(off => ({ off, k: 1 })) : mode === 'half' ? [0, 6].map(off => ({ off, k: 1 })) : [{ off: 0, k: 1 }]);
+const incomeFlows = (recordsAll, agentId) => {
   const today = getTodayDate();
+  const out = [];
+  (recordsAll || []).forEach(r => {
+    if (String(r.agentId) !== String(agentId) || (r.status || '已發單') !== '已發單') return;
+    const fycRaw = recFYCraw(r);
+    const label = r.productCode ? `${r.productCode} ${r.product || ''}` : (r.product || '');
+    out.push({ kind: 'first', month: (r.date || '').slice(0, 7), date: r.date, id: r.id, policyNumber: r.policyNumber, insuredName: r.insuredName, product: label, premium: r.premium || 0, weighted: r.weighted || 0, fycRaw, fyc: fycRaw * FYC_MULT, mkt: recMkt(r), renew: 0, pct: r.fycPct != null ? r.fycPct : null, legacy: r.fycPct == null, mktPct: r.mktPct || 0,
+      note: r._inst ? '後續期別（依發單月起算）' : (r.payMode === 'month' ? '月繳首月（收 2 期）' : ['quarter', 'half'].includes(r.payMode) ? '分期首期' : '首年度') });
+    if (!r._inst && r.productCode && r.renewPcts && r.renewPcts.length && r.modalTwd > 0 && r.payMode !== 'single') {
+      const anchor = r.issuedDate || r.date;
+      for (let y = 2; y <= 7; y++) {
+        const pct = r.renewPcts[y - 2] || 0; if (!pct) continue;
+        yearFlows(r.payMode || 'year', y).forEach(f => {
+          const d = addMonthsDate(anchor, 12 * (y - 1) + f.off); if (d.slice(0, 7) > today.slice(0, 7)) return;
+          const prem = Math.round(r.modalTwd * f.k);
+          out.push({ kind: 'renew', month: d.slice(0, 7), date: d, id: `${r.id}@${y}.${f.off}`, policyNumber: r.policyNumber, insuredName: r.insuredName, product: label, premium: 0, weighted: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: prem * pct / 100, pct, base: prem, note: `第 ${y} 保單年度續佣` });
+        });
+      }
+    }
+  });
+  return out;
+};
+const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
+  const isBoss = loggedInUser && ['區經理', '處經理'].includes(loggedInUser.role);
+  const [agentId, setAgentId] = useState(loggedInUser?.id);
+  const [openMo, setOpenMo] = useState(month.length === 7 ? month : getCurrentMonth());
+  useEffect(() => { if (month.length === 7) setOpenMo(month); }, [month]);
+  const year = (month || getCurrentMonth()).slice(0, 4);
+  const flows = useMemo(() => incomeFlows(recordsAll, agentId), [recordsAll, agentId]);
+  const orgMonthly = useMemo(() => { try { const r = computeOrgAllowances({ team, records: recordsAll, year: Number(year) }); const me = r.find(x => String(x.m.id) === String(agentId)); return me ? me.monthly : null; } catch (e) { return null; } }, [team, recordsAll, year, agentId]);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const sumK = (f, k) => f.reduce((s, x) => s + (x[k] || 0), 0);
+  const rows = months.map(mo => {
+    const f = flows.filter(x => x.month === mo);
+    const org = orgMonthly ? (orgMonthly.find(m => m.month === mo)?.total || 0) : 0;
+    const r = { mo, f, prem: sumK(f, 'premium'), w: sumK(f, 'weighted'), fycRaw: sumK(f, 'fycRaw'), fyc: sumK(f, 'fyc'), mkt: sumK(f, 'mkt'), renew: sumK(f, 'renew'), org };
+    r.total = r.fyc + r.mkt + r.renew + r.org;
+    return r;
+  });
+  const tot = rows.reduce((a, r) => ({ prem: a.prem + r.prem, w: a.w + r.w, fycRaw: a.fycRaw + r.fycRaw, fyc: a.fyc + r.fyc, mkt: a.mkt + r.mkt, renew: a.renew + r.renew, org: a.org + r.org, total: a.total + r.total }), { prem: 0, w: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: 0, org: 0, total: 0 });
+  const n = (v) => Math.round(v).toLocaleString();
+  const cur = rows.find(r => r.mo === openMo);
+  const pending = (recordsAll || []).filter(r => !r._inst && String(r.agentId) === String(agentId) && (r.status || '已發單') !== '已發單');
+  const pendFyc = pending.reduce((s, r) => s + recFYC(r) + recMkt(r), 0);
+  const box = 'rounded-3xl border border-white/10 bg-white/[0.06] backdrop-blur p-3.5 md:p-4';
+  const th = 'py-2 px-2 text-right font-bold text-white/55 whitespace-nowrap';
+  return (
+    <div className="space-y-3 mb-3 md:mb-0 md:flex-1 md:min-h-0 md:overflow-auto">
+      <div className={box}>
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+          <p className="text-[15px] font-bold">{year} 年收入明細<span className="text-white/35 font-normal text-[12px] ml-2">實領＝FYC×{FYC_MULT}</span></p>
+          {isBoss && <select value={agentId} onChange={e => setAgentId(e.target.value)} className="rounded-full border border-white/10 bg-white/[0.08] px-3 py-1.5 text-[12px] font-bold text-white outline-none">{(team || []).map(m => <option key={m.id} value={m.id} className="text-gray-900">{m.name}</option>)}</select>}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+          {[['實收保費（含月繳）', n(tot.prem)], ['加權保費', n(tot.w)], ['FYC 實領（×1.1）', n(tot.fyc)], ['全年收入合計', n(tot.total)]].map(([l, v]) => (
+            <div key={l} className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2"><p className="text-[11px] text-white/50">{l}</p><p className="text-[18px] font-bold tabular-nums">{v}</p></div>
+          ))}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px] tabular-nums">
+            <thead><tr className="border-b border-white/10"><th className="py-2 px-2 text-left font-bold text-white/55">月份</th><th className={th}>實收保費</th><th className={th}>加權保費</th><th className={th}>FYC</th><th className={th}>實領×1.1</th><th className={th}>行銷獎金</th><th className={th}>續年度</th><th className={th}>組織津貼</th><th className={th}>合計</th></tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.mo} onClick={() => setOpenMo(r.mo)} className={`border-b border-white/[0.06] cursor-pointer text-right ${openMo === r.mo ? 'bg-blue-500/15' : 'hover:bg-white/[0.04]'}`}>
+                  <td className="py-2 px-2 text-left font-bold">{Number(r.mo.slice(5))} 月</td><td className="px-2">{r.prem ? n(r.prem) : '—'}</td><td className="px-2">{r.w ? n(r.w) : '—'}</td><td className="px-2">{r.fycRaw ? n(r.fycRaw) : '—'}</td><td className="px-2">{r.fyc ? n(r.fyc) : '—'}</td><td className="px-2">{r.mkt ? n(r.mkt) : '—'}</td><td className="px-2">{r.renew ? n(r.renew) : '—'}</td><td className="px-2">{r.org ? n(r.org) : '—'}</td><td className="px-2 font-bold text-amber-300">{r.total ? n(r.total) : '—'}</td>
+                </tr>
+              ))}
+              <tr className="text-right font-bold"><td className="py-2 px-2 text-left">全年</td><td className="px-2">{n(tot.prem)}</td><td className="px-2">{n(tot.w)}</td><td className="px-2">{n(tot.fycRaw)}</td><td className="px-2">{n(tot.fyc)}</td><td className="px-2">{n(tot.mkt)}</td><td className="px-2">{n(tot.renew)}</td><td className="px-2">{n(tot.org)}</td><td className="px-2 text-amber-300">{n(tot.total)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="text-[11px] text-white/40 mt-2">只計「已發單」案件；月繳依發單日所在月起算（第 1 月收 2 期、第 2 月 0、第 3 月起每月 1 期）。受理中 {pending.length} 件，發單後預計再入帳約 {n(pendFyc)} 元（FYC×1.1＋行銷獎金）。未填費率的舊案件用舊的概估轉換率。</p>
+      </div>
+      {cur && (
+        <div className={box}>
+          <p className="text-[15px] font-bold mb-2">{Number(openMo.slice(5))} 月 案件算式<span className="text-white/35 font-normal text-[12px] ml-2">{cur.f.length} 筆</span></p>
+          {cur.f.length === 0 ? <p className="text-white/40 text-[13px] py-4 text-center">這個月沒有入帳</p> : (
+            <div className="space-y-2">
+              {cur.f.sort((a, b) => a.date.localeCompare(b.date)).map(x => (
+                <div key={x.id} className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                  <div className="flex justify-between gap-2"><p className="text-[13px] font-bold truncate">{x.insuredName || '（未填被保人）'}　<span className="text-white/50 font-normal">{x.product}</span></p><span className="text-[11px] text-white/40 whitespace-nowrap">{x.date.slice(5).replace('-', '/')}</span></div>
+                  <p className="text-[11.5px] text-white/55 mt-0.5">{x.note}{x.policyNumber ? `・${x.policyNumber}` : ''}</p>
+                  {x.kind === 'first' ? (
+                    <p className="text-[12px] text-white/80 mt-1 tabular-nums">實收 {n(x.premium)}　加權 {n(x.weighted)}　{x.legacy ? '舊案件概估' : `業務獎金 ${x.pct}%`} → FYC {n(x.fycRaw)} ×{FYC_MULT} ＝ <b className="text-amber-300">{n(x.fyc)}</b>{x.mkt ? `　行銷獎金 ${x.mktPct}% ＝ ${n(x.mkt)}` : ''}</p>
+                  ) : (
+                    <p className="text-[12px] text-white/80 mt-1 tabular-nums">續年度基礎 {n(x.base)} × {x.pct}% ＝ <b className="text-amber-300">{n(x.renew)}</b></p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// 保險年齡（南山：足歲＋超過 6 個月加 1 歲）
+const insuranceAge = (birthday, refDate) => {
+  if (!birthday || !refDate) return null;
+  const b = new Date(birthday), r = new Date(refDate);
+  if (isNaN(b) || isNaN(r) || r < b) return null;
+  let y = r.getFullYear() - b.getFullYear(), m = r.getMonth() - b.getMonth(), d = r.getDate() - b.getDate();
+  if (d < 0) m -= 1;
+  if (m < 0) { y -= 1; m += 12; }
+  const extra = m + (d !== 0 ? 0 : 0);
+  const hasDays = (d > 0) || (d < 0);
+  return y + ((m > 6 || (m === 6 && hasDays)) ? 1 : 0);
+};
+const EMPTY_ENG = { code: '', term: '', age: '', birthday: '', group: 0, variant: '', mode: 'year', modal: '', fx: '', fycPct: '', mktPct: '', wRate: '', mainProduct: '' };
+const engCalcOf = (eng) => {
+  if (!eng || !eng.code || !ctFind(eng.code)) return null;
+  const term = eng.term === '' ? NaN : Number(eng.term), age = eng.age === '' ? NaN : Number(eng.age);
+  if (isNaN(term) || isNaN(age)) return null;
+  const c = calcCase({ code: eng.code, term, age, g: Number(eng.group) || 0, v: eng.variant, mode: eng.mode, modal: eng.modal, fx: eng.fx });
+  const fycPct = eng.fycPct !== '' && eng.fycPct != null ? Number(eng.fycPct) : c.fycPct;
+  const mktPct = eng.mktPct !== '' && eng.mktPct != null ? Number(eng.mktPct) : c.mktPct;
+  const wr = eng.wRate !== '' && eng.wRate != null ? Number(eng.wRate) : c.weightRate;
+  const first = c.first;
+  return { ...c, fycPct, mktPct, weightRate: wr, weighted: Math.round(first * wr), fyc: Math.round(first * fycPct / 100), mkt: Math.round(first * mktPct / 100), term, age };
+};
+// 單筆回報：商品費率與自動計算（選填；選了商品就自動算實收／加權／FYC／實領）
+const EngineFields = ({ eng, setEng, calc, form }) => {
+  const p = ctFind(eng.code);
+  const set = (patch) => setEng(prev => ({ ...prev, ...patch }));
+  const inp = 'w-full rounded-xl px-3 py-2.5 text-[14px] outline-none bg-white/[0.06] border border-white/10';
+  const lab = 'text-[11px] text-white/50 block mb-1';
+  const variants = p ? Array.from(new Set(p.rows.map(r => r.v).filter(Boolean))) : [];
+  const hasGroup = p ? p.rows.some(r => r.g > 0) : false;
+  const onBirthday = (bd) => { const a = insuranceAge(bd, form.date); set({ birthday: bd, age: a == null ? eng.age : String(a) }); };
+  return (
+    <div className="rounded-2xl border border-blue-400/25 bg-blue-500/[0.07] p-3 space-y-2.5">
+      <p className="text-[12px] font-bold text-blue-200">商品費率・自動計算（選填）</p>
+      <div>
+        <label className={lab}>商品代號（輸入或選擇，例如 AYWUPL、WEHS）</label>
+        <input list="ct-list" className={inp} value={eng.code} onChange={e => { const v = e.target.value.toUpperCase(); const pp = ctFind(v); set({ code: v, variant: '', ...(pp && pp.cur === 'USD' ? { fx: eng.fx || localStorage.getItem('jf_fx_usd') || '' } : {}) }); }} placeholder="商品代號" />
+        <datalist id="ct-list">{CT_LIST.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}</datalist>
+        {eng.code && !p && <p className="text-[11px] text-amber-300 mt-1">費率表找不到這個代號，可直接手動輸入下方百分比。</p>}
+        {p && <p className="text-[11px] text-white/45 mt-1">{p.name}・{p.cur === 'USD' ? '美元' : '台幣'}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className={lab}>繳費年期（躉繳填 0）</label><input type="number" inputMode="numeric" className={inp} value={eng.term} onChange={e => set({ term: e.target.value })} placeholder="如 10、20" /></div>
+        <div><label className={lab}>被保人生日</label><input type="date" className={inp} value={eng.birthday} onChange={e => onBirthday(e.target.value)} /></div>
+        <div><label className={lab}>投保（保險）年齡</label><input type="number" inputMode="numeric" className={inp} value={eng.age} onChange={e => set({ age: e.target.value })} /></div>
+        <div><label className={lab}>繳別</label><select className={inp} value={eng.mode} onChange={e => set({ mode: e.target.value })}>{Object.entries(PAY_MODES).map(([k, v]) => <option key={k} value={k} className="text-gray-900">{v.label}</option>)}</select></div>
+        <div><label className={lab}>每期保費{p && p.cur === 'USD' ? '（美元）' : '（元）'}</label><input type="number" inputMode="decimal" className={inp} value={eng.modal} onChange={e => set({ modal: e.target.value })} /></div>
+        {p && p.cur === 'USD' && <div><label className={lab}>匯率（臺銀發單前一月平均買入）</label><input type="number" inputMode="decimal" step="0.001" className={inp} value={eng.fx} onChange={e => { set({ fx: e.target.value }); try { localStorage.setItem('jf_fx_usd', e.target.value); } catch (x) { /* ignore */ } }} /></div>}
+        {hasGroup && <div><label className={lab}>集體彙繳</label><select className={inp} value={eng.group} onChange={e => set({ group: Number(e.target.value) })}><option value={0} className="text-gray-900">否</option><option value={1} className="text-gray-900">5 人以上</option><option value={2} className="text-gray-900">30 人以上</option></select></div>}
+        {variants.length > 0 && <div><label className={lab}>方案</label><select className={inp} value={eng.variant} onChange={e => set({ variant: e.target.value })}><option value="" className="text-gray-900">請選擇</option>{variants.map(v => <option key={v} value={v} className="text-gray-900">{v}</option>)}</select></div>}
+      </div>
+      {calc && (
+        <div className="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
+          {!calc.row && <p className="text-[12px] text-amber-300">這個年期／年齡在費率表找不到對應列，請手動填下方百分比。</p>}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div><p className="text-[10.5px] text-white/45">首期實收（台幣）</p><p className="text-[14px] font-bold tabular-nums">{calc.first.toLocaleString()}</p></div>
+            <div><p className="text-[10.5px] text-white/45">加權保費</p><p className="text-[14px] font-bold tabular-nums">{calc.weighted.toLocaleString()}</p></div>
+            <div><p className="text-[10.5px] text-white/45">FYC 實領 ×1.1</p><p className="text-[14px] font-bold tabular-nums text-amber-300">{Math.round(calc.fyc * FYC_MULT).toLocaleString()}</p></div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div><label className={lab}>業務獎金 %</label><input type="number" step="0.1" className={inp} value={eng.fycPct === '' ? calc.fycPct : eng.fycPct} onChange={e => set({ fycPct: e.target.value })} /></div>
+            <div><label className={lab}>行銷獎金 %</label><input type="number" step="0.1" className={inp} value={eng.mktPct === '' ? calc.mktPct : eng.mktPct} onChange={e => set({ mktPct: e.target.value })} /></div>
+            <div><label className={lab}>加權係數</label><input type="number" step="0.01" className={inp} value={eng.wRate === '' ? calc.weightRate : eng.wRate} onChange={e => set({ wRate: e.target.value })} /></div>
+          </div>
+          <p className="text-[10.5px] text-white/40">年繳保費約 {calc.annual.toLocaleString()} 元{eng.mode === 'month' ? '；月繳首月收 2 期、第 2 月 0、第 3 月起每月 1 期' : ''}。百分比可手動修正。行銷獎金 {calc.mkt.toLocaleString()} 元另計。</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEdit, onDelete, onMarkIssued, issuingId, onSearch, onBatch }) => {
+  const today = getTodayDate();
+  const records = useMemo(() => (recordsAll || []).filter(r => !r._inst), [recordsAll]);
   const thisMonth = today.slice(0, 7);
   const [tab, setTab] = useState('overview');
   const [month, setMonth] = useState(thisMonth);
@@ -7034,7 +7481,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
 
       <div className="flex items-center gap-2 mb-3">
         <div className="flex-1 flex rounded-full border border-white/10 bg-white/[0.06] p-1">
-          {[['overview', '團隊總覽'], ['mine', '我的回報'], ['manage', '案件管理'], ['year', '全年']].map(([k, l]) => (
+          {[['overview', '團隊總覽'], ['mine', '我的回報'], ['manage', '案件管理'], ['year', '全年'], ['income', '收入明細']].map(([k, l]) => (
             <button key={k} onClick={() => { setTab(k); setChip('all'); }} className={`flex-1 py-2 text-[12px] font-bold rounded-full transition whitespace-nowrap ${tab === k ? 'bg-blue-500 shadow-md shadow-blue-500/30' : 'text-white/60'}`}>{l}</button>
           ))}
         </div>
@@ -7067,7 +7514,8 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
       )}
 
       {yearCard}
-      <div className={`${glass} p-3.5 mb-3 ${tab === 'year' ? 'hidden' : ''}`}>
+      {tab === 'income' && <IncomeDetail recordsAll={recordsAll} team={team} loggedInUser={loggedInUser} month={month} />}
+      <div className={`${glass} p-3.5 mb-3 ${(tab === 'year' || tab === 'income') ? 'hidden' : ''}`}>
         <div className="flex items-center justify-between mb-2.5 gap-2">
           <p className="text-[15px] font-bold">{tab === 'mine' ? '我的案件' : tab === 'manage' ? '待處理案件' : '團隊案件列表'}</p>
           <button onClick={() => setSortDesc(v => !v)} className="text-[11px] font-bold text-white/65 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 whitespace-nowrap">成交日 {sortDesc ? '新→舊' : '舊→新'}</button>
@@ -7114,7 +7562,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
           <div><h1 className="text-[26px] font-bold tracking-tight leading-none">業績回報</h1><p className="text-[12px] text-white/45 mt-1.5">快速記錄與追蹤團隊案件</p></div>
           <div className="flex items-center gap-2">
             <div className="flex rounded-full border border-white/10 bg-white/[0.06] p-1">
-              {[['overview', '團隊總覽'], ['mine', '我的回報'], ['manage', '案件管理'], ['year', '全年報件']].map(([k, l]) => (
+              {[['overview', '團隊總覽'], ['mine', '我的回報'], ['manage', '案件管理'], ['year', '全年報件'], ['income', '收入明細']].map(([k, l]) => (
                 <button key={k} onClick={() => { setTab(k); setChip('all'); }} className={`px-4 py-1.5 text-[13px] font-bold rounded-full transition whitespace-nowrap ${tab === k ? 'bg-blue-500 shadow-md shadow-blue-500/30' : 'text-white/60'}`}>{l}</button>
               ))}
             </div>
@@ -7129,7 +7577,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
             <button onClick={onAdd} className="px-5 py-2 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-500 font-bold text-[13px] flex items-center gap-1.5 shadow-lg shadow-blue-500/25"><Plus size={15} />新增回報</button>
           </div>
         </div>
-        <div className={`grid grid-cols-4 gap-3 shrink-0 ${tab === 'year' ? 'hidden' : ''}`}>
+        <div className={`grid grid-cols-4 gap-3 shrink-0 ${(tab === 'year' || tab === 'income') ? 'hidden' : ''}`}>
           {tiles.map(t => { const Icon = t.icon; return (
             <div key={t.l} className={`${glass} px-4 py-3`}>
               <div className="flex items-center gap-2"><span className={`w-7 h-7 rounded-full flex items-center justify-center ${t.c}`}><Icon size={14} /></span><span className="text-[12px] text-white/65">{t.l}</span></div>
@@ -7140,7 +7588,8 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
           ); })}
         </div>
         {yearCard}
-        <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3 ${tab === 'year' ? 'hidden' : ''}`}>
+      {tab === 'income' && <IncomeDetail recordsAll={recordsAll} team={team} loggedInUser={loggedInUser} month={month} />}
+        <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3 ${(tab === 'year' || tab === 'income') ? 'hidden' : ''}`}>
           <div className={`${glass} p-4 flex flex-col min-h-0`}>
             <div className="flex items-center justify-between mb-2 gap-2 shrink-0">
               <p className="text-[15px] font-bold">{tab === 'mine' ? '我的案件' : tab === 'manage' ? '待處理案件' : '團隊案件列表'}<span className="text-white/35 font-normal text-[12px] ml-2">{filtered.length} 筆</span></p>
@@ -7222,6 +7671,14 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
 };const SalesEntry = ({ team, records, setRecords, user, loggedInUser, onSearch }) => {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
+  const [eng, setEng] = useState(EMPTY_ENG);
+  const engCalc = useMemo(() => engCalcOf(eng), [eng]);
+  // 選了商品就自動帶入首期實收、類型與商品名稱
+  useEffect(() => {
+    if (!engCalc) return;
+    setForm(f => ({ ...f, premium: engCalc.first > 0 ? String(engCalc.first) : f.premium, typeCode: legacyTypeOf(engCalc.p ? engCalc.p.line : 'RP', engCalc.term), product: f.product || (engCalc.p ? `${engCalc.p.code} ${engCalc.p.name}` : f.product) }));
+    // eslint-disable-next-line
+  }, [engCalc?.first, engCalc?.term, engCalc?.p?.code]);
   const [submitting, setSubmitting] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
   const [isBatchOpen, setIsBatchOpen] = useState(false);
@@ -7250,6 +7707,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
 
   const filteredRecords = useMemo(() => {
     return records.filter(r => {
+        if (r._inst) return false;
         const matchAgent = filterAgent ? r.agentId === filterAgent : true;
         const matchMonth = filterMonth ? r.date.startsWith(filterMonth) : true;
         return matchAgent && matchMonth;
@@ -7260,7 +7718,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
   const duplicateRecord = useMemo(() => {
     const key = form.policyNumber.trim().toLowerCase();
     if (!key) return null;
-    return records.find(r => r.id !== editingId && (r.policyNumber || '').trim().toLowerCase() === key) || null;
+    return records.find(r => !r._inst && r.id !== editingId && (r.policyNumber || '').trim().toLowerCase() === key) || null;
   }, [form.policyNumber, records, editingId]);
 
   const handleSubmit = async (e) => {
@@ -7283,6 +7741,13 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
         user_id: form.agentId,
         created_at: new Date().toISOString()
       };
+      if (engCalc) {
+        Object.assign(recordData, {
+          product_code: engCalc.p ? engCalc.p.code : eng.code, term: engCalc.term, age: engCalc.age, group: Number(eng.group) || 0, variant: eng.variant || '',
+          fyc_pct: engCalc.fycPct, mkt_pct: engCalc.mktPct, renew_pcts: engCalc.renew || [], weight_rate: engCalc.weightRate,
+          pay_mode: eng.mode, modal_twd: engCalc.modalTwd, modal_orig: Number(eng.modal) || 0, currency: engCalc.p ? engCalc.p.cur : 'TWD', fx: Number(eng.fx) || 1, insured_birthday: eng.birthday || ''
+        });
+      } else if (editingId) { recordData.product_code = ''; }
 
       if (editingId) {
         await updateDoc(doc(db, 'case_record', editingId), recordData);
@@ -7294,6 +7759,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
         setCelebration({ product: form.product, weighted: Math.round(weighted) });
       }
       setForm({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
+      setEng(EMPTY_ENG);
       setShowSheet(false);
     } catch (error) { console.error(error); } finally { setSubmitting(false); }
   };
@@ -7338,6 +7804,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
       isESG: record.isESG||false, 
       date: record.date 
     });
+    setEng(record.productCode ? { ...EMPTY_ENG, code: record.productCode, term: String(record.term ?? ''), age: String(record.age ?? ''), birthday: record.birthday || '', group: record.group || 0, variant: record.variant || '', mode: record.payMode || 'year', modal: String(record.modalOrig || ''), fx: record.currency === 'USD' ? String(record.fx || '') : '', fycPct: record.fycPct ?? '', mktPct: record.mktPct ?? '', wRate: record.weightRate ?? '' } : EMPTY_ENG);
     setShowSheet(true);
     window.scrollTo({top:0, behavior:'smooth'});
   };
@@ -7350,8 +7817,8 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
     } catch(e) { console.error(e); }
   };
 
-  const closeSheet = () => { setShowSheet(false); setEditingId(null); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); };
-  const openAdd = () => { setEditingId(null); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); setShowSheet(true); };
+  const closeSheet = () => { setShowSheet(false); setEditingId(null); setEng(EMPTY_ENG); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); };
+  const openAdd = () => { setEditingId(null); setEng(EMPTY_ENG); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); setShowSheet(true); };
   const fld = 'w-full rounded-2xl px-4 py-3 text-[15px] outline-none';
 
   return (
@@ -7374,6 +7841,7 @@ const MobileSalesEntry = ({ team, records, loggedInUser, onAdd, onEdit, onDelete
               <div><label className="text-[11px] text-white/50 block mb-1">被保人</label><input type="text" className={fld} value={form.insuredName} onChange={e => setForm({ ...form, insuredName: e.target.value })} required /></div>
               <div><label className="text-[11px] text-white/50 block mb-1">商品名稱</label><input type="text" className={fld} value={form.product} onChange={e => setForm({ ...form, product: e.target.value })} required /></div>
               <div><label className="text-[11px] text-white/50 block mb-1">類型</label><select className={fld} value={form.typeCode} onChange={e => setForm({ ...form, typeCode: e.target.value })} required>{PRODUCT_TYPES_OPTIONS.map(t => <option key={t.code} value={t.code}>{t.label}</option>)}</select></div>
+              <EngineFields eng={eng} setEng={setEng} calc={engCalc} form={form} />
               <div><label className="text-[11px] text-white/50 block mb-1">保費</label><input type="number" inputMode="numeric" className={fld} value={form.premium} onChange={e => setForm({ ...form, premium: e.target.value })} required /></div>
               <label className="flex items-center gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 px-4 py-3"><Leaf size={16} className="text-emerald-300" /><span className="text-[13px] font-bold text-emerald-200">ESG 專案（僅競賽業績 ×1.05）</span><input type="checkbox" checked={form.isESG} onChange={e => setForm({ ...form, isESG: e.target.checked })} className="ml-auto w-5 h-5" /></label>
             </div>
@@ -7787,6 +8255,32 @@ const OFFICIAL_BULLETINS = [
       ] },
       { type: 'note', text: '獎項圖片僅供參考，實際依廠商提供為準。' },
       { type: 'note', text: '小提醒：本系統「客戶管理」的客戶資料可以記錄保單安心聯絡人，方便追蹤哪些客戶已經完成申請。' }
+    ]
+  },
+  {
+    id: 'official-longevity-2027', art: 'teamrank', isBuiltin: true, category: '獎勵活動', icon: 'trophy', accent: 'amber',
+    title: '116年 1-2月長壽保險銷售達人獎勵活動',
+    summary: '個人累計活動商品加權保費 60 萬起可領獎勵金，最高每增加 100 萬再加 9,000 元',
+    startDate: '2027-01-01', endDate: '2027-03-31', createdAt: '2026-12-16T09:30:00.000Z',
+    blocks: [
+      { type: 'highlights', items: [{ value: '60 萬', label: '加權保費起領 4,000 元' }, { value: '300 萬', label: '30,000 元，之後每增 100 萬 +9,000' }, { value: '3/31', label: '承保完成期限（含）' }] },
+      { type: 'facts', title: '活動資訊', rows: [
+        ['活動期間', '116/1/1～116/3/2 新受理，且於 116/3/31（含）前完成承保保件'],
+        ['活動標準', '依活動期間個人累計「活動商品」加權保費（新台幣）可獲相對應獎勵金']
+      ] },
+      { type: 'table', title: '活動商品', columns: ['商品線', '主力商品', '活動商品'], rows: [
+        ['A&H', '百歲醫療保障 × 長期照護', 'HRLTC3、FLTC、WEHS、HRC 保本防癌（1/1）、基礎版 WEHS（預計 2 月）'],
+        ['RP', '保障傳承 × 退休現金流', 'AUALE、AYUPL5（12/19）'],
+        ['SP／ILP', '資產累積 × 財富規劃', '(U)GVA（1/1）']
+      ] },
+      { type: 'table', title: '獎勵金標準', columns: ['個人累計活動商品加權保費', '獎勵金（元）'], rows: [
+        ['60 萬元（含）以上', '4,000'],
+        ['100 萬元（含）以上', '7,500'],
+        ['150 萬元（含）以上', '14,000'],
+        ['300 萬元（含）以上', '30,000'],
+        ['300 萬元（含）以上，每增加 100 萬元', '再加 9,000']
+      ], numericCols: [1] },
+      { type: 'note', text: '此辦法為草擬，實際仍以正式公文公告為準。' }
     ]
   },
   {
@@ -8985,7 +9479,7 @@ const WarRoomView = ({ summary, records, deals, visibleIds, today, onSelect, onS
     const recs = records.filter(r => r.agentId === s.member.id && monthInRange(r.date, period.from, period.to));
     const prem = recs.reduce((a, r) => a + (Number(r.premium) || 0), 0);
     const target = period.months.reduce((a, mo) => a + goalOf(s.member.id, mo).salesTarget, 0);
-    return { ...s, n: recs.length, issued: recs.filter(r => r.status === '已發單').length, prem, target, rate: target > 0 ? Math.round(prem / target * 100) : 0 };
+    return { ...s, n: recs.filter(r => !r._inst).length, issued: recs.filter(r => !r._inst && r.status === '已發單').length, prem, target, rate: target > 0 ? Math.round(prem / target * 100) : 0 };
   }), [summary, records, period, goalOf]);
   const pTot = perf.reduce((a, x) => a + x.prem, 0), tTot = perf.reduce((a, x) => a + x.target, 0);
   const tRate = tTot > 0 ? Math.round(pTot / tTot * 100) : 0;
@@ -9221,7 +9715,7 @@ const SalesWarRoomPage = ({ loggedInUser, team, customers, records, onSearch }) 
   const openDeals = useMemo(() => deals.filter(d => d.stage !== '已成交' && d.stage !== '已取消'), [deals]);
   const summary = useMemo(() => {
     return visibleMembers.map(member => {
-      const pendingCases = records.filter(r => r.agentId === member.id && r.status === '受理中');
+      const pendingCases = records.filter(r => !r._inst && r.agentId === member.id && r.status === '受理中');
       const stuckCustomers = customers.filter(c => c.ownerId === member.id && c.nextFollowUpDate && c.nextFollowUpDate <= today && !isContactedToday(c));
       const memberDeals = openDeals.filter(d => d.ownerId === member.id).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
       const pendingTotal = pendingCases.reduce((s, r) => s + (r.premium || 0), 0);
@@ -10415,6 +10909,38 @@ const NB_EXTRA_GUIDES = [
       ] },
       { t: 'closing', head: '等於是你買了這張保單的當下，**人生就有一百萬的價值！**' },
       { t: 'source', text: '資料來源：團隊銷售內容（TED35）。實際給付項目與條件，以保單條款與公司最新辦法為準。' },
+    ],
+  },
+  {
+    id: 'training-14-youpei2', group: '工作主要目的', order: 20, category: '新人訓練',
+    title: '【116年優培 2.0】制度升級・啟航訓練・開課準備',
+    summary: '116年優培四大重點、新人啟航訓練內容，以及開課第一天要繳交的資料，一頁看完。',
+    extraText: '優培2.0 116年 優質人才培訓 制度升級 四大重點 參訓資格 登錄領證 11601期 參訓前業績併算 委任業務主任專業獎金 1萬元 大滿貫獎金 12萬 48萬 11507期 新人啟航訓練 組織準客戶 20位 家庭名單 保單規劃 投保流程 建議書 要保書 開課第一天 個資同意書 投保通 截圖 推介主管 銷售活動量管理數位課程 順延進班資格',
+    blocks: [
+      { t: 'banner', tag: '116年', title: '優培制度升級', gold: '優培 2.0', sub: '學習與實務同步接軌：先登錄領證、起跑成果不漏算、專業獎金與大滿貫獎金加碼。' },
+      { t: 'feats', items: [
+        { icon: 'check', name: '先登錄領證', sub: '11601期起才有參訓資格' },
+        { icon: 'calendar', name: '前一個月併算', sub: '參訓前業績計入首月' },
+        { icon: 'shield', name: '專業獎金 1 萬', sub: '委任主任＋四張證照' },
+        { icon: 'gem', name: '大滿貫 12 萬', sub: '結業累積 48 萬起' },
+      ] },
+      { t: 'list', title: '四大重點', icon: 'star', items: [
+        { t: 'POINT 1　學習與實務同步接軌：參訓資格嚴把關', d: '自 11601 期起，優培新人須於參訓前完成登錄領證，始具參訓資格。' },
+        { t: 'POINT 2　起跑成果不漏算：參訓前業績併算', d: '專案前一個月的核保業績，併算計入專案首月 FYC 及不同被保險人，納入第一階段財補及階段評量標準。' },
+        { t: 'POINT 3　專業能力再提升：委任專業獎金 1 萬元', d: '委任業務主任並取得四張證照，核發「委任業務主任專業獎金」。LIA、ILP、FCP（6 個月內）、CIA（9 個月內）須登錄且完成領證。' },
+        { t: 'POINT 4　收入更具競爭力：優培大滿貫獎金 12 萬元', d: '優培新人結業累積 FYC＋行銷獎金 48 萬（含）起，且委任業務主任，加碼核發 12 萬元獎勵金。※適用 11507 期起結業之新人。' } ] },
+      { t: 'list', title: '新人啟航訓練（NEW）：進優培上課前，須先完成', icon: 'star', items: [
+        { t: '① 組織準客戶', d: '參考「銷售活動量管理數位課程」第三單元，列出 20 位準客戶及其家庭名單。目的：引導新人延伸思考每位準客戶的家人與家庭關係，逐步建立個人客戶關係網。' },
+        { t: '② 保單規劃及投保流程', d: '建議書與要保書實作。以新人本人為模擬投保案例，帶領新人實際練習建議書登打，並了解保單規劃、要保書填寫及投保作業流程。' } ] },
+      { t: 'list', title: '開課第一天須繳交的資料（請直屬主管協助新人完成準備）', icon: 'star', items: [
+        { t: '① 個資同意書（原有）', d: '班主任開課當天，請學員填寫繳交。' },
+        { t: '② 20 位準客戶及家庭名單（新增）', d: '繳交 20 位準客戶及其家庭關係延伸名單。' },
+        { t: '③ 投保通畫面截圖（新增）', d: '投保通要保書實際演練畫面，並截圖「每個步驟」畫面，同時刪除姓名以外的個資資料。' } ] },
+      { t: 'list', title: '推介主管提醒（新增）', icon: 'star', items: [
+        { t: '先上完課，新人才能進班', d: '推介主管須先上完「銷售活動量管理數位課程」，新人才能進班上課。' },
+        { t: '未完成會順延', d: '未完成指定課程者，將順延優培進班資格。' } ] },
+      { t: 'closing', head: '先準備、再起跑：**登錄領證 → 20 位名單 → 投保通截圖 → 進班上課**' },
+      { t: 'source', text: '資料來源：優培 2.0 簡報（116年優培制度升級、新人啟航訓練內容、開課第一天須繳交的資料）。實際辦法與期別適用範圍，以公司最新公文為準。' },
     ],
   },
 ];
@@ -13308,6 +13834,24 @@ const QUALITY_TALENT_THRESHOLDS = { fyc: 35000, insured: 6 };
 const QUALITY_NEW_RULE_START = '2026-02';
 const QUALITY_INSURED_CUMULATIVE = [5, 9, 14, 20];
 const isQualityNewRule = (startMonth) => !!startMonth && startMonth >= QUALITY_NEW_RULE_START;
+// 116年優培 2.0：11601期(2027-01)起，參訓前須先登錄領證；專案前一個月的核保業績併算進第一階段（FYC 與不同被保險人）
+const QUALITY_V2_START = '2027-01';
+const isQualityV2 = (startMonth) => !!startMonth && startMonth >= QUALITY_V2_START;
+// 優培大滿貫獎金：11507期(2026-07)起，結業累積 FYC＋行銷獎金 ≥ 48 萬，且委任業務主任 → 加碼 12 萬
+const QUALITY_GRAND_START = '2026-07';
+const QUALITY_GRAND_TARGET = 480000;
+const QUALITY_GRAND_REWARD = 120000;
+const qShiftMonth = (startMonth, k) => { const [y, m] = startMonth.split('-').map(Number); const d = new Date(y, m - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// 該階段計入的月份（2.0 第一階段多算參訓前一個月）
+const qStageMonths = (startMonth, stageIndex) => {
+  const a = [0, 1, 2].map(j => qShiftMonth(startMonth, stageIndex * 3 + j));
+  return (stageIndex === 0 && isQualityV2(startMonth)) ? [qShiftMonth(startMonth, -1), ...a] : a;
+};
+// 專案 12 個月（含 2.0 的前一個月）內已發單的 FYC 合計
+const qTotalFyc = (records, agentId, startMonth) => {
+  const ms = [...Array.from({ length: 12 }, (_, i) => qShiftMonth(startMonth, i)), ...(isQualityV2(startMonth) ? [qShiftMonth(startMonth, -1)] : [])];
+  return Math.round((records || []).filter(r => r.agentId === agentId && ms.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單').reduce((sum, r) => sum + recFYCM(r), 0));
+};
 // 回傳該階段的被保險人數與門檻：新制算「起始月到本階段最後一個月」的累計不同人數，舊制只算本階段
 const getQualityInsured = (records, agentId, startMonth, stageIndex) => {
   const [sy, sm] = startMonth.split('-').map(Number);
@@ -13315,6 +13859,7 @@ const getQualityInsured = (records, agentId, startMonth, stageIndex) => {
   const isNew = isQualityNewRule(startMonth);
   const from = isNew ? 0 : stageIndex * 3;
   const months = Array.from({ length: stageIndex * 3 + 3 - from }, (_, i) => monthOf(from + i));
+  if (isQualityV2(startMonth) && from === 0) months.unshift(monthOf(-1));
   const rs = (records || []).filter(r => r.agentId === agentId && months.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單');
   const count = new Set(rs.map(r => (r.insuredName || '').trim()).filter(Boolean)).size;
   return { count, target: isNew ? QUALITY_INSURED_CUMULATIVE[stageIndex] : QUALITY_TALENT_THRESHOLDS.insured, cumulative: isNew };
@@ -13323,6 +13868,34 @@ const getQualityInsured = (records, agentId, startMonth, stageIndex) => {
 // 優培「委任業務主任專業獎金」：取得四張證照(LIA、FCP、ILP、CIA)並登錄、領證 → 6,000 元；
 // 新制(11502期起)在 FCP 於優培起 6 個月內、CIA 於 9 個月內取得 → 10,000 元。日期由自己勾選/填寫，存在 user.qualityLicenses
 const QUALITY_LICENSES = [{ k: 'LIA', label: 'LIA', within: 0 }, { k: 'FCP', label: 'FCP', within: 6 }, { k: 'ILP', label: 'ILP', within: 0 }, { k: 'CIA', label: 'CIA', within: 9 }];
+const QualityGrandSlam = ({ loggedInUser, startMonth, records }) => {
+  const [mkt, setMkt] = useState(String(loggedInUser?.qualityMarketingBonus || ''));
+  useEffect(() => { setMkt(String(loggedInUser?.qualityMarketingBonus || '')); }, [loggedInUser?.qualityMarketingBonus]);
+  if (!startMonth || startMonth < QUALITY_GRAND_START) return null;
+  const fyc = qTotalFyc(records, loggedInUser.id, startMonth);
+  const m = Number(mkt) || 0;
+  const total = fyc + m;
+  const sup = !!loggedInUser?.promotionDates?.supervisor;
+  const pct = Math.min(100, Math.round(total / QUALITY_GRAND_TARGET * 100));
+  const hit = total >= QUALITY_GRAND_TARGET && sup;
+  const saveMkt = async () => { try { await updateDoc(doc(db, 'user', loggedInUser.id), { qualityMarketingBonus: m }); } catch (e) { console.error(e); } };
+  return (
+    <div className="mt-4 pt-4 border-t border-gray-100">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-xs font-bold text-gray-700">優培大滿貫獎金（加碼 12 萬）</p>
+        <span className={`text-xs font-bold ${hit ? 'text-emerald-600' : 'text-gray-400'}`}>{hit ? '條件已達成' : '尚未達成'}</span>
+      </div>
+      <div className="flex justify-between text-[11px] text-gray-500 mb-1"><span>累積 FYC＋行銷獎金</span><span className="tabular-nums font-bold">{total.toLocaleString()} / {QUALITY_GRAND_TARGET.toLocaleString()}</span></div>
+      <div className="h-2 bg-gray-100 rounded-full overflow-hidden"><div className={`h-full rounded-full ${hit ? 'bg-emerald-500' : 'bg-amber-400'}`} style={{ width: `${pct}%` }} /></div>
+      <div className="flex items-center gap-2 mt-2">
+        <span className="text-[11px] text-gray-500 whitespace-nowrap">其他行銷獎金（手動補充）</span>
+        <input type="number" inputMode="numeric" value={mkt} onChange={e => setMkt(e.target.value)} onBlur={saveMkt} placeholder="0" className="flex-1 min-w-0 text-[12px] p-1.5 border border-gray-200 rounded-md bg-white" />
+        <span className="text-[11px] text-gray-400">元</span>
+      </div>
+      <p className="text-[10px] text-gray-400 mt-2">保單的 FYC（×1.1）與行銷獎金已自動計入，這裡只填系統沒有的行銷獎金。需同時委任業務主任（{sup ? '已有委任日期' : '尚未填委任主任日期'}）。適用 11507 期起結業之新人，正式以公文為準。</p>
+    </div>
+  );
+};
 const QualityLicenseReward = ({ loggedInUser, startMonth }) => {
   const [lic, setLic] = useState(loggedInUser?.qualityLicenses || {});
   useEffect(() => { setLic(loggedInUser?.qualityLicenses || {}); }, [loggedInUser?.qualityLicenses]);
@@ -13360,7 +13933,7 @@ const QualityLicenseReward = ({ loggedInUser, startMonth }) => {
           );
         })}
       </div>
-      <p className="text-[10px] text-gray-400 mt-2">四張證照齊全並完成領證：6,000 元；{newRule ? 'FCP 6 個月內、CIA 9 個月內取得：10,000 元。' : '11502 期以前維持 6,000 元。'}期限自優培起始月起算，僅供參考，正式以公文公告為準。</p>
+      <p className="text-[10px] text-gray-400 mt-2">四張證照齊全並完成領證：6,000 元；{newRule ? 'FCP 6 個月內、CIA 9 個月內取得（委任業務主任專業獎金）：10,000 元。' : '11502 期以前維持 6,000 元。'}期限自優培起始月起算，僅供參考，正式以公文公告為準。</p>
     </div>
   );
 };
@@ -13397,9 +13970,9 @@ const PersonalGoalsCard = ({ loggedInUser, records, activities }) => {
     if (monthsSinceStart < 1) return null;
     if (monthsSinceStart > 12) return { completed: true };
     const stageIndex = Math.min(3, Math.ceil(monthsSinceStart / 3) - 1);
-    const stageMonths = [0, 1, 2].map(i => shiftMonthStr(qualityStartMonth, stageIndex * 3 + i));
+    const stageMonths = qStageMonths(qualityStartMonth, stageIndex);
     const stageRecords = records.filter(r => r.agentId === loggedInUser.id && stageMonths.includes(r.date.slice(0, 7)) && (r.status || '已發單') === '已發單');
-    const stageFYC = stageRecords.reduce((s, r) => s + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0);
+    const stageFYC = stageRecords.reduce((s, r) => s + recFYCM(r), 0);
     const insInfo = getQualityInsured(records, loggedInUser.id, qualityStartMonth, stageIndex);
     const stageInsuredCount = insInfo.count;
     return {
@@ -13425,10 +13998,7 @@ const PersonalGoalsCard = ({ loggedInUser, records, activities }) => {
   const issuedRecords = useMemo(() => monthRecords.filter(r => (r.status || '已發單') === '已發單'), [monthRecords]);
 
   const salesActual = useMemo(() => monthRecords.reduce((sum, r) => sum + (goals.salesBasis === 'premium' ? (r.premium || 0) : (r.weighted || 0)), 0), [monthRecords, goals.salesBasis]);
-  const incomeActual = useMemo(() => issuedRecords.reduce((sum, r) => {
-    const rate = PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0;
-    return sum + (r.premium || 0) * rate;
-  }, 0), [issuedRecords]);
+  const incomeActual = useMemo(() => issuedRecords.reduce((sum, r) => sum + recFYC(r) + recMkt(r), 0), [issuedRecords]);
   const recruitActual = useMemo(() => {
     if (!loggedInUser) return 0;
     return (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === currentMonth).reduce((sum, a) => sum + (a.recruitRegistered || 0), 0);
@@ -13508,7 +14078,7 @@ const PersonalGoalsCard = ({ loggedInUser, records, activities }) => {
           <p className="text-sm text-gray-400 mt-2">優培計劃期間（12個月）已結束</p>
         ) : qualityProgram && (
           <div className="mt-2">
-            <p className="text-xs text-gray-400 mb-3">第 {qualityProgram.stageIndex + 1} 階段（{qualityProgram.stageMonths[0]} ~ {qualityProgram.stageMonths[2]}）· 僅供參考，正式數字以公司核算為準</p>
+            <p className="text-xs text-gray-400 mb-3">第 {qualityProgram.stageIndex + 1} 階段（{qualityProgram.stageMonths[0]} ~ {qualityProgram.stageMonths[qualityProgram.stageMonths.length - 1]}）· 僅供參考，正式數字以公司核算為準</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className={`rounded-xl p-3 border ${qualityProgram.fycMet ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-100'}`}>
                 <p className="text-[10px] font-bold uppercase text-gray-500">FYC + 行銷獎金 (估)</p>
@@ -13529,6 +14099,8 @@ const PersonalGoalsCard = ({ loggedInUser, records, activities }) => {
             </div>
           </div>
         )}
+        {qualityStartMonth && isQualityV2(qualityStartMonth) && <p className="mt-3 text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg p-2">優培 2.0：第 1 階段併算參訓前一個月（{qShiftMonth(qualityStartMonth, -1)}）的核保業績與被保險人；參訓前須先登錄領證。</p>}
+        {qualityStartMonth && <QualityGrandSlam loggedInUser={loggedInUser} startMonth={qualityStartMonth} records={records} />}
         {qualityStartMonth && <QualityLicenseReward loggedInUser={loggedInUser} startMonth={qualityStartMonth} />}
         {editingQualityStart && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
@@ -13591,7 +14163,7 @@ const orgRateFor = (sKey, path) => {
   return null;
 };
 
-const fycOfRecord = (r) => (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0);
+const fycOfRecord = (r) => recFYC(r);
 const isIssuedRecord = (r) => (r.status || '已發單') === '已發單';
 
 // 把已發單資料彙整成 agentId → 月份 → {fyc, weighted, premium, n, insured:Set}
@@ -13604,7 +14176,7 @@ const aggregateByAgentMonth = (records) => {
     const id = String(r.agentId);
     const a = (map[id] = map[id] || {});
     const b = (a[mo] = a[mo] || { fyc: 0, weighted: 0, premium: 0, n: 0, insured: new Set() });
-    b.fyc += fycOfRecord(r); b.weighted += r.weighted || 0; b.premium += r.premium || 0; b.n += 1;
+    b.fyc += fycOfRecord(r); b.weighted += r.weighted || 0; b.premium += r.premium || 0; b.n += (r._inst ? 0 : 1);
     const nm = (r.insuredName || '').trim();
     if (nm) b.insured.add(nm);
   });
@@ -14934,14 +15506,14 @@ const streakDays = (activities, agentId, today) => {
 
 // ===== 組績規則：組員 = 組長自己 + 「賽季起算日(上半年1/1、下半年7/1)當天還是業務代表」或「起算日後才登錄」的人 =====
 // 起算日當天已經是主任以上的人自己帶組，不併入上層的組績，他們底下的人也跟著他們。
-const SEASON_START_DATE = { H1: '2026-01-01', H2: '2026-07-01' };
+const SEASON_START_DATE = { H1: '2026-01-01', H2: '2026-07-01', N1: '2027-01-01', N2: '2027-07-01' };
 const wasRepAtSeasonStart = (m, season) => {
   const start = SEASON_START_DATE[season] || SEASON_START_DATE.H2;
   const pd = m.promotionDates || {};
   if (pd.registered && pd.registered > start) return true;
   const promos = ['supervisor', 'asstManager', 'distManager', 'agencyManager'].map(k => pd[k]).filter(Boolean).sort();
   if (promos.length) return promos[0] > start;
-  if (season === 'H2' && H2_ROLE_MAPPING[m.name]) return !MANAGER_RANKS.includes(H2_ROLE_MAPPING[m.name]);
+  if (contestRoleOverride(m, season)) return !MANAGER_RANKS.includes(contestRoleOverride(m, season));
   return !MANAGER_RANKS.includes(m.role);
 };
 const getUnitMembers = (team, leader, season) => {
@@ -14983,9 +15555,9 @@ const getQualityInfo = (member, records) => {
     if (Math.abs(diff) > 12 || diff >= 12) return null;
     if (diff < 0) return { state: 'upcoming', start: member.qualityTalentStartMonth };
     const stageIndex = Math.min(3, Math.floor(diff / 3));
-    const stageMonths = [0, 1, 2].map(i => { const d = new Date(sy, sm - 1 + stageIndex * 3 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+        const stageMonths = qStageMonths(member.qualityTalentStartMonth, stageIndex);
     const stageRecords = (records || []).filter(r => r.agentId === member.id && stageMonths.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單');
-    const fyc = Math.round(stageRecords.reduce((s, r) => s + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0));
+    const fyc = Math.round(stageRecords.reduce((s, r) => s + recFYCM(r), 0));
     const insInfo = getQualityInsured(records, member.id, member.qualityTalentStartMonth, stageIndex);
     return { state: 'active', stage: stageIndex + 1, fyc, insured: insInfo.count, fycTarget: QUALITY_TALENT_THRESHOLDS.fyc, insuredTarget: insInfo.target, insuredCumulative: insInfo.cumulative };
   }
@@ -15719,7 +16291,7 @@ const HomeGoalsQuality = ({ loggedInUser, records, activities }) => {
 
   const myRecords = useMemo(() => (records || []).filter(r => r.agentId === loggedInUser.id && (r.date || '').startsWith(month)), [records, loggedInUser.id, month]);
   const sales = myRecords.reduce((s, r) => s + (goals.salesBasis === 'premium' ? (r.premium || 0) : (r.weighted || 0)), 0);
-  const income = myRecords.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0), 0);
+  const income = myRecords.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + recFYC(r), 0);
   const recruit = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitRegistered || 0), 0);
   const examN = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitExam || 0), 0);
   const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
@@ -18431,10 +19003,12 @@ const CalendarPage = ({ loggedInUser, customers, scheduleEvents, team, recurring
 };
 
 const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
-  const [season, setSeason] = useState('H2');
+  const [season, setSeason] = useState(defaultSeason);
   const [localH1, setLocalH1] = useState(() => JSON.parse(JSON.stringify(rankTargets.H1)));
   const [localH2, setLocalH2] = useState(() => JSON.parse(JSON.stringify(rankTargets.H2)));
   const [localDouble, setLocalDouble] = useState(() => JSON.parse(JSON.stringify(doubleAwardTargets)));
+  const [localN, setLocalN] = useState(() => JSON.parse(JSON.stringify(rankTargets.N || DEFAULT_RANK_TARGETS_N)));
+  const [localND, setLocalND] = useState(() => JSON.parse(JSON.stringify(rankTargets.ND || DEFAULT_DOUBLE_AWARD_N)));
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -18488,6 +19062,8 @@ const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
     }));
   };
 
+  const dbl = season === 'H2' ? localDouble : localND;
+  const setDbl = season === 'H2' ? setLocalDouble : setLocalND;
   const handleSave = async () => {
     setSaving(true);
     setSaveMsg('');
@@ -18495,7 +19071,9 @@ const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
       await setDoc(doc(db, 'settings', 'rank_targets'), {
         H1: localH1,
         H2: localH2,
-        H2_double_award: localDouble
+        H2_double_award: localDouble,
+        N: localN,
+        N_double_award: localND
       });
       setSaveMsg('設定已儲存，全體同仁畫面將自動更新');
     } catch (e) {
@@ -18511,6 +19089,8 @@ const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
     setLocalH1(JSON.parse(JSON.stringify(DEFAULT_RANK_TARGETS_H1)));
     setLocalH2(JSON.parse(JSON.stringify(DEFAULT_RANK_TARGETS_H2)));
     setLocalDouble(JSON.parse(JSON.stringify(DEFAULT_DOUBLE_AWARD_H2)));
+    setLocalN(JSON.parse(JSON.stringify(DEFAULT_RANK_TARGETS_N)));
+    setLocalND(JSON.parse(JSON.stringify(DEFAULT_DOUBLE_AWARD_N)));
     setSaveMsg('');
   };
 
@@ -18600,13 +19180,12 @@ const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
 
       <Card className="p-6">
         <div className="flex items-center gap-2 mb-6">
-          <button onClick={() => setSeason('H1')} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${season === 'H1' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500'}`}>H1 上半年目標</button>
-          <button onClick={() => setSeason('H2')} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${season === 'H2' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500'}`}>H2 下半年目標</button>
+          {SEASON_LIST.map(k => <button key={k} onClick={() => setSeason(k)} className={`px-4 py-2 rounded-lg text-sm font-bold transition ${season === k ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500'}`}>{SEASONS[k].btn} 目標</button>)}
         </div>
-        {season === 'H1' ? renderTargetTable(localH1, setLocalH1, false) : renderTargetTable(localH2, setLocalH2, true)}
+        {season === 'H1' ? renderTargetTable(localH1, setLocalH1, false) : season === 'H2' ? renderTargetTable(localH2, setLocalH2, true) : renderTargetTable(localN, setLocalN, true)}
       </Card>
 
-      {season === 'H2' && (
+      {seasonIsH2(season) && (
         <Card className="p-6">
           <h3 className="font-bold text-gray-800 mb-4">業務主管雙倍獎標準 (僅主管職級適用)</h3>
           <div className="overflow-x-auto">
@@ -18619,18 +19198,18 @@ const SettingsPage = ({ rankTargets, doubleAwardTargets }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {Object.keys(localDouble).map(role => (
+                {Object.keys(dbl).map(role => (
                   <tr key={role}>
                     <td className="px-3 py-2 font-bold text-gray-800 whitespace-nowrap">{role}</td>
                     <td className="px-2 py-2">
                       <input type="number" className="w-full p-2 bg-gray-50 border border-gray-200 rounded text-right font-mono text-xs outline-none focus:border-indigo-500"
-                        value={localDouble[role].total}
-                        onChange={e => setLocalDouble(prev => ({ ...prev, [role]: { ...prev[role], total: Number(e.target.value) || 0 } }))} />
+                        value={dbl[role].total}
+                        onChange={e => setDbl(prev => ({ ...prev, [role]: { ...prev[role], total: Number(e.target.value) || 0 } }))} />
                     </td>
                     <td className="px-2 py-2">
                       <input type="number" className="w-full p-2 bg-gray-50 border border-gray-200 rounded text-right font-mono text-xs outline-none focus:border-indigo-500"
-                        value={localDouble[role].actualPremium}
-                        onChange={e => setLocalDouble(prev => ({ ...prev, [role]: { ...prev[role], actualPremium: Number(e.target.value) || 0 } }))} />
+                        value={dbl[role].actualPremium}
+                        onChange={e => setDbl(prev => ({ ...prev, [role]: { ...prev[role], actualPremium: Number(e.target.value) || 0 } }))} />
                     </td>
                   </tr>
                 ))}
@@ -18898,7 +19477,8 @@ const BONUS_CADENCE = [
   ] },
   { k: '新人期間／一次性', color: 'amber', items: [
     ['增員獎金', '新人合約後 6 個月 FYC ≥30,000：5%；≥50,000：10%，上限 25,000', '試算機③'],
-    ['優培（優質人才）', '分四階段達 FYC 與不同被保險人門檻，另有證照專業獎金', '組織架構頁'],
+    ['優培（優質人才）', '分四階段達 FYC 與不同被保險人門檻；2.0（11601 起）第 1 階段併算參訓前一個月業績', '組織架構頁'],
+    ['優培大滿貫獎金', '11507 期起：結業累積 FYC＋行銷獎金 ≥ 48 萬且委任業務主任 → 加碼 12 萬', '個人頁'],
     ['委任主任專業獎金', '四張證照（LIA/FCP/ILP/CIA）6,000；新制期限內 10,000', '個人頁勾選'],
   ] },
   { k: '半年／年度', color: 'violet', items: [
@@ -19274,7 +19854,7 @@ const App = () => {
   }, []);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [showMoreSheet, setShowMoreSheet] = useState(false);
-  const [season, setSeason] = useState('H2'); 
+  const [season, setSeason] = useState(defaultSeason); 
   const [team, setTeam] = useState([]);
   const [allTeam, setAllTeam] = useState([]);
   const loginPool = useMemo(() => allTeam.filter(m => m.status !== 'resigned'), [allTeam]);
@@ -19287,7 +19867,7 @@ const App = () => {
   const [showCelebration, setShowCelebration] = useState(false);
   const [newCelebrations, setNewCelebrations] = useState([]);
   const [sessionChecked, setSessionChecked] = useState(false);
-  const [rankTargets, setRankTargets] = useState({ H1: DEFAULT_RANK_TARGETS_H1, H2: DEFAULT_RANK_TARGETS_H2 });
+  const [rankTargets, setRankTargets] = useState({ H1: DEFAULT_RANK_TARGETS_H1, H2: DEFAULT_RANK_TARGETS_H2, N: DEFAULT_RANK_TARGETS_N, ND: DEFAULT_DOUBLE_AWARD_N });
   const [doubleAwardTargets, setDoubleAwardTargets] = useState(DEFAULT_DOUBLE_AWARD_H2);
   const [customers, setCustomers] = useState([]);
   const [relationships, setRelationships] = useState([]);
@@ -19312,14 +19892,18 @@ const App = () => {
         const data = snap.data();
         setRankTargets({
           H1: data.H1 || DEFAULT_RANK_TARGETS_H1,
-          H2: data.H2 || DEFAULT_RANK_TARGETS_H2
+          H2: data.H2 || DEFAULT_RANK_TARGETS_H2,
+          N: data.N || DEFAULT_RANK_TARGETS_N,
+          ND: data.N_double_award || DEFAULT_DOUBLE_AWARD_N
         });
         setDoubleAwardTargets(data.H2_double_award || DEFAULT_DOUBLE_AWARD_H2);
       } else {
         setDoc(settingsRef, {
           H1: DEFAULT_RANK_TARGETS_H1,
           H2: DEFAULT_RANK_TARGETS_H2,
-          H2_double_award: DEFAULT_DOUBLE_AWARD_H2
+          H2_double_award: DEFAULT_DOUBLE_AWARD_H2,
+          N: DEFAULT_RANK_TARGETS_N,
+          N_double_award: DEFAULT_DOUBLE_AWARD_N
         }).catch(e => console.error(e));
       }
     });
@@ -19491,18 +20075,19 @@ const App = () => {
 
     const recordsRef = collection(db, 'case_record');
     const unsubRecords = onSnapshot(query(recordsRef), (snap) => {
-      const adaptedRecords = snap.docs.map(d => {
+      const adaptedRecords = snap.docs.flatMap(d => {
          const data = d.data();
          const typeCode = data.product_type || 'ah_general';
          const typeInfo = PRODUCT_MAPPING[typeCode] || PRODUCT_MAPPING['ah_general'];
          const premium = Number(data.amount || 0);
-         const weighted = premium * typeInfo.rate;
+         const wRate = (data.weight_rate != null) ? Number(data.weight_rate) : typeInfo.rate;
+         const weighted = premium * wRate;
          const weightedC = data.is_esg ? weighted * 1.05 : weighted; // 競賽業績才計入 ESG ×1.05
          let dateStr = '';
          if (data.transaction_date && data.transaction_date.toDate) {
             dateStr = data.transaction_date.toDate().toISOString().split('T')[0];
          }
-         return {
+         const rec = {
             id: d.id,
             agentId: data.user_id,
             policyNumber: data.insurance_number,
@@ -19520,6 +20105,26 @@ const App = () => {
             issuedDate: data.issuedDate || '',
             createdAt: data.created_at || ''
          };
+         // 新費率引擎欄位（舊案件沒有這些欄位，維持舊算法）
+         if (data.product_code) {
+           rec.productCode = data.product_code; rec.term = data.term; rec.age = data.age; rec.group = data.group || 0; rec.variant = data.variant || '';
+           rec.fycPct = Number(data.fyc_pct) || 0; rec.mktPct = Number(data.mkt_pct) || 0; rec.renewPcts = data.renew_pcts || []; rec.weightRate = wRate;
+           rec.payMode = data.pay_mode || 'year'; rec.modalTwd = Number(data.modal_twd) || 0; rec.currency = data.currency || 'TWD'; rec.fx = Number(data.fx) || 1; rec.modalOrig = Number(data.modal_orig) || 0;
+           rec.birthday = data.insured_birthday || ''; rec.mainProduct = data.main_product || '';
+         }
+         const out = [rec];
+         // 月繳／季繳／半年繳：第一保單年度的後續期別，依「發單日所在月」起算（月繳＝第1月2期、第2月0、第3月起每月1期），已到期的才入帳
+         if (data.product_code && ['month', 'quarter', 'half'].includes(data.pay_mode) && rec.modalTwd > 0 && dateStr) {
+           const anchor = (data.issuedDate || dateStr);
+           const today = getTodayDate();
+           payFlows(data.pay_mode).slice(1).forEach(f => {
+             const vd = addMonthsDate(anchor, f.off);
+             if (vd.slice(0, 7) > today.slice(0, 7)) return;
+             const p2 = Math.round(rec.modalTwd * f.k);
+             out.push({ ...rec, id: `${d.id}#${f.off}`, _inst: true, _parent: d.id, date: vd, premium: p2, weighted: Math.round(p2 * wRate), weightedC: Math.round(p2 * wRate * (data.is_esg ? 1.05 : 1)) });
+           });
+         }
+         return out;
       });
       setRecords(adaptedRecords.sort((a,b) => b.date.localeCompare(a.date)));
     });
@@ -19614,7 +20219,7 @@ const App = () => {
   useEffect(() => {
     if (!loggedInUser || enrichedRecords.length === 0) return;
     const lastSeen = loggedInUser.lastSeenCelebration || '2000-01-01T00:00:00.000Z';
-    const newOnes = enrichedRecords.filter(r => r.createdAt && r.createdAt > lastSeen);
+    const newOnes = enrichedRecords.filter(r => !r._inst && r.createdAt && r.createdAt > lastSeen);
     if (newOnes.length > 0) {
       setNewCelebrations(newOnes.map(r => ({ agentName: r.agentName, product: r.product })));
       setShowCelebration(true);
