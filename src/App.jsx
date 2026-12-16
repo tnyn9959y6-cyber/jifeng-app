@@ -653,7 +653,14 @@ const _termOk = (t, term) => t === -1 || (Array.isArray(t) ? (term >= t[0] && te
 const normCode = (c) => String(c || '').toUpperCase().replace(/\((G|S)\)/g, '').replace(/\s+/g, '').trim();
 const CT_BY_NORM = Object.fromEntries(Object.values(CT).map(p => [normCode(p.code), p]));
 const CT_LIST = Object.values(CT).sort((a, b) => a.code.localeCompare(b.code));
-const ctFind = (code) => CT_BY_NORM[normCode(code)] || null;
+const CT_ALIAS = { STCB: '10STCB', '20STCB': '10STCB', HSCOB1: '1HSCO', '1HSCOB1': '1HSCO' };
+const ctFind = (code) => {
+  const c = normCode(code);
+  if (CT_BY_NORM[c]) return CT_BY_NORM[c];
+  if (CT_ALIAS[c] && CT_BY_NORM[CT_ALIAS[c]]) return CT_BY_NORM[CT_ALIAS[c]];
+  return null;
+};
+const ctTermFree = (p) => !!p && p.rows.length > 0 && p.rows.every(r => r.t === -1);
 // 查某商品在 年期／年齡／集體 下可用的費率列（可能有多個，例如 ARTE 55／65 歲還本）
 const ctRows = (code, term, age, g) => {
   const p = ctFind(code); if (!p) return [];
@@ -7240,66 +7247,89 @@ const loadTesseract = () => new Promise((resolve, reject) => {
 });
 const parseProposalText = (raw) => {
   const text = String(raw || '').replace(/([一-鿿])[ \t]+(?=[一-鿿])/g, '$1').replace(/[，]/g, ',');
-  const out = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', items: [], note: [] };
-  const nm = text.match(/被保險人姓名[\s:：]{0,4}([\u4e00-\u9fff]{2,5}?)(?=性別|生日|男|女|\s|\d|$)/);
+  const out = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', total: 0, items: [], note: [] };
+  let nm = text.match(/被保險人姓名[\s:：]{0,4}([一-鿿]{2,5}?)(?=性別|生日|男|女|\s|\d|$)/);
+  if (!nm) nm = text.match(/(?:^|\n)[ \t]*([一-鿿]{2,4})[ \t]*\n?[ \t]*性別/);
   if (nm) out.name = nm[1];
   const bd = text.match(/(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/);
   if (bd) { let y = Number(bd[1]); if (y < 1911) y += 1911; out.birthday = `${y}-${String(bd[2]).padStart(2, '0')}-${String(bd[3]).padStart(2, '0')}`; }
   const ag = text.match(/保險年齡\D{0,4}(\d{1,3})/); if (ag) out.age = ag[1];
   if (/美元|USD/.test(text)) out.cur = 'USD';
   const md = text.match(/(半年繳|年繳|季繳|月繳|躉繳)/); if (md) out.mode = { 年繳: 'year', 半年繳: 'half', 季繳: 'quarter', 月繳: 'month', 躉繳: 'single' }[md[1]];
+  const tt = text.match(/首期總保費\D{0,4}(\d[\d,]*)/); if (tt) out.total = Number(tt[1].replace(/,/g, ''));
   const seen = new Set();
-  text.split(/\n/).forEach(line => {
-    (line.match(/[A-Za-z][A-Za-z0-9()]{2,11}/g) || []).forEach(tok => {
+  const lines = text.split(/\n/);
+  const numsOf = (ln, tok) => (ln.replace(tok, ' ').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, '')));
+  lines.forEach((line, li) => {
+    (line.match(/[A-Za-z0-9][A-Za-z0-9()]{2,11}/g) || []).forEach(tok => {
+      if (!/[A-Za-z]/.test(tok)) return;
       const p = ctFind(tok); if (!p || seen.has(p.code)) return;
       seen.add(p.code);
-      const rest = line.replace(tok, ' ').replace(/[一-鿿]+/g, m => m === '萬元' ? ' ' : ' ');
-      const nums = (line.replace(tok, ' ').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, '')));
+      let nums = numsOf(line, tok);
+      if (!nums.some(n => n >= 100) && lines[li + 1]) nums = nums.concat(numsOf(lines[li + 1], '\u0000'));
       const term = nums.find(n => n >= 1 && n <= 30);
       const prem = [...nums].reverse().find(n => n >= 100);
       out.items.push({ code: p.code, name: p.name, term: term != null ? String(term) : '', modal: prem != null ? String(prem) : '', line: line.trim() });
     });
   });
   if (!out.items.length) out.note.push('沒有在文字中找到費率表內的商品代號');
-  if (!out.name) out.note.push('截圖裡沒有看到被保險人姓名，請手動填');
   return out;
+};
+// 多張截圖合併：商品依出現順序去重，其餘欄位取第一個有值的
+const mergeParsed = (list) => {
+  const m = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', total: 0, items: [], note: [] };
+  list.forEach(r => {
+    ['name', 'birthday', 'age', 'mode'].forEach(k => { if (!m[k] && r[k]) m[k] = r[k]; });
+    if (r.cur === 'USD') m.cur = 'USD';
+    if (r.total && !m.total) m.total = r.total;
+    r.items.forEach(it => { const ex = m.items.find(x => x.code === it.code); if (!ex) m.items.push({ ...it }); else { if (!ex.modal && it.modal) ex.modal = it.modal; if (!ex.term && it.term) ex.term = it.term; } });
+  });
+  if (!m.items.length) m.note.push('沒有在文字中找到費率表內的商品代號');
+  if (!m.name) m.note.push('截圖裡沒有看到被保險人姓名，請手動填');
+  const sum = m.items.reduce((a, x) => a + (Number(x.modal) || 0), 0);
+  if (m.total && m.items.length && sum !== m.total) m.note.push(`辨識到的保費合計 ${sum.toLocaleString()} 與首期總保費 ${m.total.toLocaleString()} 不一致，可能漏掉商品或讀錯數字，請核對`);
+  return m;
 };
 const ShotReader = ({ onParsed, items, onPick }) => {
   const [busy, setBusy] = useState(false);
-  const [prog, setProg] = useState(0);
+  const [prog, setProg] = useState('');
   const [err, setErr] = useState('');
   const [raw, setRaw] = useState('');
   const [notes, setNotes] = useState([]);
-  const run = async (file) => {
-    if (!file) return;
-    setBusy(true); setErr(''); setProg(0); setNotes([]);
+  const run = async (files) => {
+    if (!files || !files.length) return;
+    setBusy(true); setErr(''); setNotes([]);
     try {
       const T = await loadTesseract();
-      const r = await T.recognize(file, 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(Math.round(m.progress * 100)); } });
-      const text = r.data.text || '';
-      setRaw(text);
-      const parsed = parseProposalText(text);
-      setNotes(parsed.note);
-      onParsed(parsed);
+      const parsed = [], texts = [];
+      for (let i = 0; i < files.length; i++) {
+        const r = await T.recognize(files[i], 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(`第 ${i + 1}/${files.length} 張 ${Math.round(m.progress * 100)}%`); } });
+        const text = r.data.text || '';
+        texts.push(text); parsed.push(parseProposalText(text));
+      }
+      setRaw(texts.join('\n------\n'));
+      const merged = mergeParsed(parsed);
+      setNotes(merged.note);
+      onParsed(merged);
     } catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
   };
   return (
     <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] p-3 space-y-2">
-      <p className="text-[12px] font-bold text-emerald-200">上傳建議書截圖，自動辨識</p>
+      <p className="text-[12px] font-bold text-emerald-200">上傳建議書截圖，自動辨識（可一次選多張）</p>
       <label className="block w-full text-center py-2.5 rounded-xl bg-white/[0.08] border border-white/10 text-[13px] font-bold cursor-pointer">
-        {busy ? `辨識中… ${prog}%（第一次要下載中文字庫，約需一分鐘）` : '選擇截圖／拍照'}
-        <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={e => { run(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+        {busy ? `辨識中… ${prog}（第一次要下載中文字庫，約需一分鐘）` : '選擇截圖／拍照（可多選）'}
+        <input type="file" accept="image/*" multiple className="hidden" disabled={busy} onChange={e => { run(Array.from(e.target.files || [])); e.target.value = ''; }} />
       </label>
       {err && <p className="text-[12px] text-red-300">{err}</p>}
       {notes.map((n, i) => <p key={i} className="text-[11.5px] text-amber-300">{n}</p>)}
       {items.length > 0 && (
         <div className="space-y-1">
-          <p className="text-[11px] text-white/50">辨識到的商品（點選可切換下方填寫哪一個，主約在前、附約在後）</p>
-          <div className="flex flex-wrap gap-1.5">{items.map(it => <button type="button" key={it.code} onClick={() => onPick(it)} className="px-2.5 py-1 rounded-full text-[12px] font-bold bg-white/[0.1] border border-white/15">{it.code}</button>)}</div>
+          <p className="text-[11px] text-white/50">辨識到 {items.length} 個商品（點選可切換下方填寫哪一個）</p>
+          <div className="flex flex-wrap gap-1.5">{items.map(it => <button type="button" key={it.code} onClick={() => onPick(it)} className="px-2.5 py-1 rounded-full text-[12px] font-bold bg-white/[0.1] border border-white/15">{it.code}{it.modal ? `　${Number(it.modal).toLocaleString()}` : ''}</button>)}</div>
         </div>
       )}
       {raw && <details><summary className="text-[11px] text-white/40 cursor-pointer">看辨識出的原始文字</summary><pre className="text-[10.5px] text-white/50 whitespace-pre-wrap mt-1 max-h-40 overflow-auto">{raw}</pre></details>}
-      <p className="text-[10.5px] text-white/40">辨識結果都可以在下方修改，請核對姓名、年期與保費。</p>
+      <p className="text-[10.5px] text-white/40">辨識結果都可以在下方修改，請核對姓名與保費。附約不需要繳費年期。</p>
     </div>
   );
 };
@@ -7399,7 +7429,7 @@ const insuranceAge = (birthday, refDate) => {
 const EMPTY_ENG = { code: '', term: '', age: '', birthday: '', group: 0, variant: '', mode: 'year', modal: '', fx: '', fycPct: '', mktPct: '', wRate: '', mainProduct: '' };
 const engCalcOf = (eng) => {
   if (!eng || !eng.code || !ctFind(eng.code)) return null;
-  const term = eng.term === '' ? NaN : Number(eng.term), age = eng.age === '' ? NaN : Number(eng.age);
+  const term = ctTermFree(ctFind(eng.code)) ? -1 : (eng.term === '' ? NaN : Number(eng.term)), age = eng.age === '' ? NaN : Number(eng.age);
   if (isNaN(term) || isNaN(age)) return null;
   const c = calcCase({ code: eng.code, term, age, g: Number(eng.group) || 0, v: eng.variant, mode: eng.mode, modal: eng.modal, fx: eng.fx });
   const fycPct = eng.fycPct !== '' && eng.fycPct != null ? Number(eng.fycPct) : c.fycPct;
@@ -7434,7 +7464,7 @@ const EngineFields = ({ eng, setEng, calc, form, fxMap }) => {
         {p && <p className="text-[11px] text-white/45 mt-1">{p.name}・{p.cur === 'USD' ? '美元' : '台幣'}</p>}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div><label className={lab}>繳費年期（躉繳填 0）</label><input type="number" inputMode="numeric" className={inp} value={eng.term} onChange={e => set({ term: e.target.value })} placeholder="如 10、20" /></div>
+        {ctTermFree(p) ? <div><label className={lab}>繳費年期</label><p className="text-[12px] text-white/50 py-2.5">附約，不需填</p></div> : <div><label className={lab}>繳費年期（躉繳填 0）</label><input type="number" inputMode="numeric" className={inp} value={eng.term} onChange={e => set({ term: e.target.value })} placeholder="如 10、20" /></div>}
         <div><label className={lab}>被保人生日</label><input type="date" className={inp} value={eng.birthday} onChange={e => onBirthday(e.target.value)} /></div>
         <div><label className={lab}>投保（保險）年齡</label><input type="number" inputMode="numeric" className={inp} value={eng.age} onChange={e => set({ age: e.target.value })} /></div>
         <div><label className={lab}>繳別</label><select className={inp} value={eng.mode} onChange={e => set({ mode: e.target.value })}>{Object.entries(PAY_MODES).map(([k, v]) => <option key={k} value={k} className="text-gray-900">{v.label}</option>)}</select></div>
@@ -8023,6 +8053,34 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
     } catch(e) { console.error(e); }
   };
 
+  const itemEng = (it) => (engCalc && engCalc.p && engCalc.p.code === (ctFind(it.code) || {}).code) ? eng : { ...EMPTY_ENG, code: it.code, term: it.term, modal: it.modal, birthday: eng.birthday, age: eng.age, mode: eng.mode, fx: eng.fx || (fxMap[prevMonthOf(form.date)] ? String(fxMap[prevMonthOf(form.date)]) : ''), fxMan: true };
+  const shotPreview = useMemo(() => shotItems.map(it => { const e = itemEng(it); const c = (e === eng) ? engCalc : engCalcOf(e); return { it, e, c }; }), [shotItems, eng, engCalc, fxMap, form.date]);
+  const saveAll = async () => {
+    if (!form.agentId || !user || !shotPreview.length) return;
+    if (!form.policyNumber || !form.insuredName) { window.alert('請先填保單號碼與被保人'); return; }
+    setSubmitting(true);
+    try {
+      const skipped = []; let n = 0, w = 0;
+      for (const { it, e, c } of shotPreview) {
+        if (!c || !(c.first > 0)) { skipped.push(it.code); continue; }
+        const label = `${c.p.code} ${c.p.name}`;
+        await addDoc(collection(db, 'case_record'), {
+          amount: c.first, customer_name: form.insuredName, insurance_number: form.policyNumber, is_esg: form.isESG, product_name: (e === eng && form.product) ? form.product : label,
+          product_type: legacyTypeOf(c.p.line, c.term), transaction_date: Timestamp.fromDate(new Date(form.date)), user_id: form.agentId, created_at: new Date().toISOString(), status: '受理中',
+          product_code: c.p.code, term: c.term, age: c.age, group: Number(e.group) || 0, variant: e.variant || '', fyc_pct: c.fycPct, mkt_pct: c.mktPct, renew_pcts: c.renew || [], weight_rate: c.weightRate,
+          pay_mode: e.mode, modal_twd: c.modalTwd, modal_orig: Number(e.modal) || 0, currency: c.p.cur, fx: Number(e.fx) || 1, insured_birthday: e.birthday || ''
+        });
+        if (c.p.cur === 'USD' && Number(e.fx) > 0 && !fxMap[prevMonthOf(form.date)]) { try { await setDoc(doc(db, 'settings', 'fx_usd'), { rates: { [prevMonthOf(form.date)]: Number(e.fx) } }, { merge: true }); } catch (x) { console.error(x); } }
+        n++; w += c.weighted;
+      }
+      try { await ensureCustomerAndBirthday({ ownerId: form.agentId, name: form.insuredName, birthday: eng.birthday }); } catch (x) { console.error(x); }
+      if (skipped.length) window.alert(`有 ${skipped.length} 個商品沒有儲存（缺年齡、保費或匯率）：${skipped.join('、')}`);
+      setCelebration({ product: `${form.policyNumber} 共 ${n} 個商品`, weighted: Math.round(w) });
+      chainPolicy.current = ''; setShotItems([]);
+      setForm({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
+      setEng(EMPTY_ENG); setShowSheet(false);
+    } catch (x) { console.error(x); } finally { setSubmitting(false); }
+  };
   const closeSheet = () => { setShowSheet(false); setEditingId(null); setEng(EMPTY_ENG); setShotItems([]); chainPolicy.current = ''; keepRef.current = false; setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); };
   const openAdd = () => { setEditingId(null); setEng(EMPTY_ENG); setShotItems([]); chainPolicy.current = ''; keepRef.current = false; setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); setShowSheet(true); };
   const fld = 'w-full rounded-2xl px-4 py-3 text-[15px] outline-none';
@@ -8052,6 +8110,18 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
               <div><label className="text-[11px] text-white/50 block mb-1">保費</label><input type="number" inputMode="numeric" className={fld} value={form.premium} onChange={e => setForm({ ...form, premium: e.target.value })} required /></div>
               <label className="flex items-center gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 px-4 py-3"><Leaf size={16} className="text-emerald-300" /><span className="text-[13px] font-bold text-emerald-200">ESG 專案（僅競賽業績 ×1.05）</span><input type="checkbox" checked={form.isESG} onChange={e => setForm({ ...form, isESG: e.target.checked })} className="ml-auto w-5 h-5" /></label>
             </div>
+            {!editingId && shotItems.length > 1 && (
+              <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-3 space-y-1.5">
+                <p className="text-[12px] font-bold text-white/70">這張保單的 {shotItems.length} 個商品</p>
+                {shotPreview.map(({ it, c }) => (
+                  <div key={it.code} className="flex justify-between gap-2 text-[12px] tabular-nums">
+                    <span className="truncate">{it.code}</span>
+                    <span className={c && c.first > 0 ? 'text-white/70' : 'text-amber-300'}>{c && c.first > 0 ? `實收 ${c.first.toLocaleString()}　FYC×1.1 ${Math.round(c.fyc * FYC_MULT).toLocaleString()}` : '缺資料（年齡／保費／匯率）'}</span>
+                  </div>
+                ))}
+                <button type="button" onClick={saveAll} disabled={submitting} className="w-full mt-2 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 font-bold text-[14px] disabled:opacity-50">{submitting ? '儲存中…' : `全部儲存（${shotItems.length} 個商品）`}</button>
+              </div>
+            )}
             {!editingId && shotItems.length > 1 && <button type="submit" onClick={() => { keepRef.current = true; }} disabled={submitting} className="w-full mt-5 py-3 rounded-2xl bg-white/[0.1] border border-white/15 font-bold text-[14px] disabled:opacity-50">儲存並填下一個商品（同保單）</button>}
             <button type="submit" onClick={() => { keepRef.current = false; }} disabled={submitting} className="w-full mt-3 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 font-bold text-[15px] disabled:opacity-50">{submitting ? '儲存中…' : (editingId ? '更新' : '新增')}</button>
           </form>
