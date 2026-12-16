@@ -837,7 +837,7 @@ const MobileDashboardView = ({ team, records, season, setSeason, activeTargets, 
       const pr = per[String(r.agentId)]; if (pr) { pr.w += w; pr.p += p; }
       if (rm === viewMonth) {
         cases.m += (r._inst ? 0 : 1); mWeighted += w; mPremium += p;
-        mFYC += recFYC(r);
+        mFYC += recFYCM(r);
         if (r.typeCode === 'one_off') sp += p; else if (r.isAH) ah += p; else rp += p;
         if (pr) pr.mw += w;
       }
@@ -2102,6 +2102,15 @@ const generateRecurringOccurrences = (rule, windowStart, windowEnd) => {
         occurrences.push(dateToStr(occ));
       }
       m++; if (m > 11) { m = 0; y++; }
+    }
+  } else if (rule.frequency === 'yearly') {
+    const [mm, dd] = String(rule.monthDay || '').split('-').map(Number);
+    if (mm && dd) {
+      for (let y = windowStart.getFullYear(); y <= effectiveEnd.getFullYear(); y++) {
+        const last = new Date(y, mm, 0).getDate();
+        const occ = new Date(y, mm - 1, Math.min(dd, last));
+        if (occ >= windowStart && occ <= effectiveEnd && occ >= ruleStart) occurrences.push(dateToStr(occ));
+      }
     }
   }
   return occurrences;
@@ -6095,6 +6104,7 @@ const resolveSuccessorId = (id, allTeam) => {
 const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recruits, season, rankTargets }) => {
   const today = getTodayDate();
   const month = today.slice(0, 7);
+  const incModel = useIncomeModel(records, allTeam || team, month.slice(0, 4));
   const [section, setSection] = useState('overview');
   const [actWeek, setActWeek] = useState(() => weekStartOf(getTodayDate()));
   const [actPeriod, setActPeriod] = useState('week');
@@ -6252,7 +6262,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
   // ---- 個人目標 ----
   const myRecs = distRecords.filter(r => String(r.agentId) === String(loggedInUser.id) && (r.date || '').startsWith(month));
   const mySales = myRecs.reduce((s, r) => s + (goals.salesBasis === 'premium' ? (r.premium || 0) : (r.weighted || 0)), 0);
-  const myIncome = myRecs.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + recFYC(r), 0);
+  const myIncome = incModel.total(loggedInUser.id, month);
   const myRecruit = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitRegistered || 0), 0);
   const myExam = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitExam || 0), 0);
 
@@ -6296,7 +6306,7 @@ const OverviewPage = ({ loggedInUser, team, allTeam, records, activities, recrui
       const isDefault = !raw;
       const myR = distRecords.filter(r => String(r.agentId) === String(m.id) && (r.date || '').startsWith(month));
       const sales = myR.reduce((sum, r) => sum + (r.premium || 0), 0);
-      const income = myR.filter(r => (r.status || '已發單') === '已發單').reduce((sum, r) => sum + recFYC(r), 0);
+      const income = incModel.total(m.id, month);
       const myActs = (activities || []).filter(a => String(a.agentId) === String(m.id) && a.month === month);
       const rec = myActs.reduce((sum, a) => sum + (a.recruitRegistered || 0), 0);
       const examDone = myActs.reduce((sum, a) => sum + (a.recruitExam || 0), 0);
@@ -7150,16 +7160,18 @@ const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
   const year = (month || getCurrentMonth()).slice(0, 4);
   const flows = useMemo(() => incomeFlows(recordsAll, agentId), [recordsAll, agentId]);
   const orgMonthly = useMemo(() => { try { const r = computeOrgAllowances({ team, records: recordsAll, year: Number(year) }); const me = r.find(x => String(x.m.id) === String(agentId)); return me ? me.monthly : null; } catch (e) { return null; } }, [team, recordsAll, year, agentId]);
+  const model = useIncomeModel(recordsAll, team, year);
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const sumK = (f, k) => f.reduce((s, x) => s + (x[k] || 0), 0);
   const rows = months.map(mo => {
     const f = flows.filter(x => x.month === mo);
     const org = orgMonthly ? (orgMonthly.find(m => m.month === mo)?.total || 0) : 0;
     const r = { mo, f, prem: sumK(f, 'premium'), w: sumK(f, 'weighted'), fycRaw: sumK(f, 'fycRaw'), fyc: sumK(f, 'fyc'), mkt: sumK(f, 'mkt'), renew: sumK(f, 'renew'), org };
-    r.total = r.fyc + r.mkt + r.renew + r.org;
+    r.qual = model.parts(agentId, mo).quality;
+    r.total = r.fyc + r.mkt + r.renew + r.org + r.qual;
     return r;
   });
-  const tot = rows.reduce((a, r) => ({ prem: a.prem + r.prem, w: a.w + r.w, fycRaw: a.fycRaw + r.fycRaw, fyc: a.fyc + r.fyc, mkt: a.mkt + r.mkt, renew: a.renew + r.renew, org: a.org + r.org, total: a.total + r.total }), { prem: 0, w: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: 0, org: 0, total: 0 });
+  const tot = rows.reduce((a, r) => ({ prem: a.prem + r.prem, w: a.w + r.w, fycRaw: a.fycRaw + r.fycRaw, fyc: a.fyc + r.fyc, mkt: a.mkt + r.mkt, renew: a.renew + r.renew, org: a.org + r.org, qual: a.qual + r.qual, total: a.total + r.total }), { prem: 0, w: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: 0, org: 0, qual: 0, total: 0 });
   const n = (v) => Math.round(v).toLocaleString();
   const cur = rows.find(r => r.mo === openMo);
   const pending = (recordsAll || []).filter(r => !r._inst && String(r.agentId) === String(agentId) && (r.status || '已發單') !== '已發單');
@@ -7180,14 +7192,14 @@ const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px] tabular-nums">
-            <thead><tr className="border-b border-white/10"><th className="py-2 px-2 text-left font-bold text-white/55">月份</th><th className={th}>實收保費</th><th className={th}>加權保費</th><th className={th}>FYC</th><th className={th}>實領×1.1</th><th className={th}>行銷獎金</th><th className={th}>續年度</th><th className={th}>組織津貼</th><th className={th}>合計</th></tr></thead>
+            <thead><tr className="border-b border-white/10"><th className="py-2 px-2 text-left font-bold text-white/55">月份</th><th className={th}>實收保費</th><th className={th}>加權保費</th><th className={th}>FYC</th><th className={th}>實領×1.1</th><th className={th}>行銷獎金</th><th className={th}>續年度</th><th className={th}>組織津貼</th><th className={th}>優培</th><th className={th}>合計</th></tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.mo} onClick={() => setOpenMo(r.mo)} className={`border-b border-white/[0.06] cursor-pointer text-right ${openMo === r.mo ? 'bg-blue-500/15' : 'hover:bg-white/[0.04]'}`}>
-                  <td className="py-2 px-2 text-left font-bold">{Number(r.mo.slice(5))} 月</td><td className="px-2">{r.prem ? n(r.prem) : '—'}</td><td className="px-2">{r.w ? n(r.w) : '—'}</td><td className="px-2">{r.fycRaw ? n(r.fycRaw) : '—'}</td><td className="px-2">{r.fyc ? n(r.fyc) : '—'}</td><td className="px-2">{r.mkt ? n(r.mkt) : '—'}</td><td className="px-2">{r.renew ? n(r.renew) : '—'}</td><td className="px-2">{r.org ? n(r.org) : '—'}</td><td className="px-2 font-bold text-amber-300">{r.total ? n(r.total) : '—'}</td>
+                  <td className="py-2 px-2 text-left font-bold">{Number(r.mo.slice(5))} 月</td><td className="px-2">{r.prem ? n(r.prem) : '—'}</td><td className="px-2">{r.w ? n(r.w) : '—'}</td><td className="px-2">{r.fycRaw ? n(r.fycRaw) : '—'}</td><td className="px-2">{r.fyc ? n(r.fyc) : '—'}</td><td className="px-2">{r.mkt ? n(r.mkt) : '—'}</td><td className="px-2">{r.renew ? n(r.renew) : '—'}</td><td className="px-2">{r.org ? n(r.org) : '—'}</td><td className="px-2">{r.qual ? n(r.qual) : '—'}</td><td className="px-2 font-bold text-amber-300">{r.total ? n(r.total) : '—'}</td>
                 </tr>
               ))}
-              <tr className="text-right font-bold"><td className="py-2 px-2 text-left">全年</td><td className="px-2">{n(tot.prem)}</td><td className="px-2">{n(tot.w)}</td><td className="px-2">{n(tot.fycRaw)}</td><td className="px-2">{n(tot.fyc)}</td><td className="px-2">{n(tot.mkt)}</td><td className="px-2">{n(tot.renew)}</td><td className="px-2">{n(tot.org)}</td><td className="px-2 text-amber-300">{n(tot.total)}</td></tr>
+              <tr className="text-right font-bold"><td className="py-2 px-2 text-left">全年</td><td className="px-2">{n(tot.prem)}</td><td className="px-2">{n(tot.w)}</td><td className="px-2">{n(tot.fycRaw)}</td><td className="px-2">{n(tot.fyc)}</td><td className="px-2">{n(tot.mkt)}</td><td className="px-2">{n(tot.renew)}</td><td className="px-2">{n(tot.org)}</td><td className="px-2">{n(tot.qual)}</td><td className="px-2 text-amber-300">{n(tot.total)}</td></tr>
             </tbody>
           </table>
         </div>
@@ -7217,6 +7229,161 @@ const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
   );
 };
 
+// ===== 建議書截圖辨識（免費、瀏覽器內執行；Tesseract.js） =====
+const loadTesseract = () => new Promise((resolve, reject) => {
+  if (window.Tesseract) return resolve(window.Tesseract);
+  const sc = document.createElement('script');
+  sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  sc.onload = () => resolve(window.Tesseract);
+  sc.onerror = () => reject(new Error('辨識元件載入失敗，請確認網路'));
+  document.head.appendChild(sc);
+});
+const parseProposalText = (raw) => {
+  const text = String(raw || '').replace(/([一-鿿])[ \t]+(?=[一-鿿])/g, '$1').replace(/[，]/g, ',');
+  const out = { name: '', birthday: '', age: '', cur: 'TWD', mode: '', items: [], note: [] };
+  const nm = text.match(/被保險人姓名[\s:：]{0,4}([\u4e00-\u9fff]{2,5}?)(?=性別|生日|男|女|\s|\d|$)/);
+  if (nm) out.name = nm[1];
+  const bd = text.match(/(\d{2,4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/);
+  if (bd) { let y = Number(bd[1]); if (y < 1911) y += 1911; out.birthday = `${y}-${String(bd[2]).padStart(2, '0')}-${String(bd[3]).padStart(2, '0')}`; }
+  const ag = text.match(/保險年齡\D{0,4}(\d{1,3})/); if (ag) out.age = ag[1];
+  if (/美元|USD/.test(text)) out.cur = 'USD';
+  const md = text.match(/(半年繳|年繳|季繳|月繳|躉繳)/); if (md) out.mode = { 年繳: 'year', 半年繳: 'half', 季繳: 'quarter', 月繳: 'month', 躉繳: 'single' }[md[1]];
+  const seen = new Set();
+  text.split(/\n/).forEach(line => {
+    (line.match(/[A-Za-z][A-Za-z0-9()]{2,11}/g) || []).forEach(tok => {
+      const p = ctFind(tok); if (!p || seen.has(p.code)) return;
+      seen.add(p.code);
+      const rest = line.replace(tok, ' ').replace(/[一-鿿]+/g, m => m === '萬元' ? ' ' : ' ');
+      const nums = (line.replace(tok, ' ').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, '')));
+      const term = nums.find(n => n >= 1 && n <= 30);
+      const prem = [...nums].reverse().find(n => n >= 100);
+      out.items.push({ code: p.code, name: p.name, term: term != null ? String(term) : '', modal: prem != null ? String(prem) : '', line: line.trim() });
+    });
+  });
+  if (!out.items.length) out.note.push('沒有在文字中找到費率表內的商品代號');
+  if (!out.name) out.note.push('截圖裡沒有看到被保險人姓名，請手動填');
+  return out;
+};
+const ShotReader = ({ onParsed, items, onPick }) => {
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [err, setErr] = useState('');
+  const [raw, setRaw] = useState('');
+  const [notes, setNotes] = useState([]);
+  const run = async (file) => {
+    if (!file) return;
+    setBusy(true); setErr(''); setProg(0); setNotes([]);
+    try {
+      const T = await loadTesseract();
+      const r = await T.recognize(file, 'chi_tra+eng', { logger: m => { if (m.status === 'recognizing text') setProg(Math.round(m.progress * 100)); } });
+      const text = r.data.text || '';
+      setRaw(text);
+      const parsed = parseProposalText(text);
+      setNotes(parsed.note);
+      onParsed(parsed);
+    } catch (e) { setErr(String(e.message || e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] p-3 space-y-2">
+      <p className="text-[12px] font-bold text-emerald-200">上傳建議書截圖，自動辨識</p>
+      <label className="block w-full text-center py-2.5 rounded-xl bg-white/[0.08] border border-white/10 text-[13px] font-bold cursor-pointer">
+        {busy ? `辨識中… ${prog}%（第一次要下載中文字庫，約需一分鐘）` : '選擇截圖／拍照'}
+        <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={e => { run(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+      </label>
+      {err && <p className="text-[12px] text-red-300">{err}</p>}
+      {notes.map((n, i) => <p key={i} className="text-[11.5px] text-amber-300">{n}</p>)}
+      {items.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-[11px] text-white/50">辨識到的商品（點選可切換下方填寫哪一個，主約在前、附約在後）</p>
+          <div className="flex flex-wrap gap-1.5">{items.map(it => <button type="button" key={it.code} onClick={() => onPick(it)} className="px-2.5 py-1 rounded-full text-[12px] font-bold bg-white/[0.1] border border-white/15">{it.code}</button>)}</div>
+        </div>
+      )}
+      {raw && <details><summary className="text-[11px] text-white/40 cursor-pointer">看辨識出的原始文字</summary><pre className="text-[10.5px] text-white/50 whitespace-pre-wrap mt-1 max-h-40 overflow-auto">{raw}</pre></details>}
+      <p className="text-[10.5px] text-white/40">辨識結果都可以在下方修改，請核對姓名、年期與保費。</p>
+    </div>
+  );
+};
+
+// ===== 業績回報後：自動建客戶＋每年生日提醒；匯率；收入模型 =====
+const ensureCustomerAndBirthday = async ({ ownerId, name, birthday }) => {
+  if (!ownerId || !name) return;
+  const nm = name.trim();
+  const snap = await getDocs(query(collection(db, 'customers'), where('ownerId', '==', ownerId)));
+  const hit = snap.docs.find(d => String(d.data().name || '').trim() === nm);
+  let cid;
+  if (hit) {
+    cid = hit.id;
+    if (birthday && !hit.data().birthday) await updateDoc(hit.ref, { birthday });
+  } else {
+    const ref = await addDoc(collection(db, 'customers'), { name: nm, phone: '', lineId: '', igHandle: '', threadsHandle: '', grade: '', recruitGrade: '', birthday: birthday || '', gender: '', region: '', incomeRange: '', tags: ['既有客戶'], notes: '', nextFollowUpDate: '', address: '', emergencyContactId: '', emergencyContactName: '', source: '業績回報', ownerId, visitLog: [], createdAt: new Date().toISOString() });
+    cid = ref.id;
+  }
+  const bd = birthday || (hit && hit.data().birthday) || '';
+  if (bd && cid) {
+    const rs = await getDocs(query(collection(db, 'recurring_rules'), where('birthdayCustomerId', '==', cid)));
+    if (rs.empty) {
+      await addDoc(collection(db, 'recurring_rules'), { title: `🎂 ${nm} 生日`, frequency: 'yearly', monthDay: bd.slice(5), startDate: getTodayDate(), endDate: null, startTime: '', endTime: '', participantIds: [ownerId], category: 'sales', priority: 'normal', dayOfWeek: 1, weekOfMonth: 1, dayOfWeekForMonthly: 1, birthdayCustomerId: cid, creatorId: ownerId, createdAt: new Date().toISOString() });
+    }
+  }
+};
+const prevMonthOf = (ds) => { const [y, m] = String(ds || getTodayDate()).slice(0, 7).split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// 優培每月財務補助（新人專案獎金表）：獎金一＝當月業績≥5,000 領 3,000；獎金二＝依第幾個月的三段門檻領 1～2.4 萬（第 1 月 1.2 萬即領 1.5 萬）
+const QUALITY_STIPEND_B = [
+  { from: 1, to: 3, th: [18000, 28000, 50000], pay: [15000, 20000, 24000] },
+  { from: 4, to: 6, th: [22000, 32000, 55000], pay: [15000, 20000, 24000] },
+  { from: 7, to: 9, th: [22000, 38000, 60000], pay: [10000, 15000, 20000] },
+  { from: 10, to: 12, th: [25000, 40000, 65000], pay: [10000, 15000, 20000] },
+];
+const qualityStipendOf = (member, records, month) => {
+  const start = member && member.qualityTalentStartMonth;
+  if (!start) return { k: 0, a: 0, b: 0, fyc: 0, total: 0 };
+  const [sy, sm] = start.split('-').map(Number), [cy, cm] = month.split('-').map(Number);
+  const k = (cy - sy) * 12 + (cm - sm) + 1;
+  if (k < 1 || k > 12) return { k, a: 0, b: 0, fyc: 0, total: 0 };
+  const ms = (k === 1 && isQualityV2(start)) ? [qShiftMonth(start, -1), month] : [month];
+  const fyc = Math.round((records || []).filter(r => r.agentId === member.id && ms.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單').reduce((a, r) => a + recFYCM(r), 0));
+  const a = fyc >= 5000 ? 3000 : 0;
+  const tier = QUALITY_STIPEND_B.find(x => k >= x.from && k <= x.to);
+  let b = 0;
+  if (k === 1 && fyc >= 12000) b = 15000;
+  if (tier) tier.th.forEach((t, i) => { if (fyc >= t) b = Math.max(b, tier.pay[i]); });
+  return { k, a, b, fyc, total: a + b };
+};
+const qualityBonusOf = (member, records, month) => {
+  if (!member || !member.qualityTalentStartMonth) return 0;
+  const q = getQualityStages(member, records);
+  if (!q) return 0;
+  let t = qualityStipendOf(member, records, month).total;
+  const lic = member.qualityLicenses || {};
+  if (q.reward > 0) { const ds = QUALITY_LICENSES.map(l => lic[l.k]).filter(Boolean).sort(); const last = ds[ds.length - 1]; if (last && last.slice(0, 7) === month) t += q.reward; }
+  if (q.grand && q.grand.hit) {
+    const start = member.qualityTalentStartMonth;
+    const ms = [...Array.from({ length: 12 }, (_, i) => qShiftMonth(start, i)), ...(isQualityV2(start) ? [qShiftMonth(start, -1)] : [])];
+    let acc = Number(member.qualityMarketingBonus) || 0, reach = '';
+    (records || []).filter(r => r.agentId === member.id && ms.includes((r.date || '').slice(0, 7)) && (r.status || '已發單') === '已發單').sort((a, b) => a.date.localeCompare(b.date)).forEach(r => { acc += recFYCM(r); if (!reach && acc >= QUALITY_GRAND_TARGET) reach = r.date.slice(0, 7); });
+    const sup = (member.promotionDates?.supervisor || '').slice(0, 7);
+    const hitM = [reach || month, sup || month].sort().pop();
+    if (hitM === month) t += q.grand.reward;
+  }
+  return t;
+};
+// 收入模型：銷售（FYC×1.1）＋行銷獎金＋續年度＋組織津貼＋優培獎金，供首頁預估收入使用
+const useIncomeModel = (records, team, year) => {
+  const org = useMemo(() => { const out = {}; try { computeOrgAllowances({ team, records, year: Number(year) }).forEach(x => { const o = out[String(x.m.id)] = {}; (x.monthly || []).forEach(mm => { o[mm.month] = mm.total || 0; }); }); } catch (e) { /* ignore */ } return out; }, [team, records, year]);
+  return useMemo(() => {
+    const cache = {};
+    const flowsOf = (id) => cache[id] || (cache[id] = incomeFlows(records, id));
+    const parts = (id, month) => {
+      const f = flowsOf(id).filter(x => x.month === month);
+      const sales = f.reduce((a, x) => a + x.fyc, 0), mkt = f.reduce((a, x) => a + x.mkt, 0), renew = f.reduce((a, x) => a + x.renew, 0);
+      const o = (org[String(id)] || {})[month] || 0;
+      const member = (team || []).find(m => String(m.id) === String(id));
+      let quality = 0; try { quality = qualityBonusOf(member, records, month); } catch (e) { /* ignore */ }
+      return { sales, mkt, renew, org: o, quality, total: sales + mkt + renew + o + quality };
+    };
+    return { parts, total: (id, month) => Math.round(parts(id, month).total) };
+  }, [records, team, org]);
+};
 // 保險年齡（南山：足歲＋超過 6 個月加 1 歲）
 const insuranceAge = (birthday, refDate) => {
   if (!birthday || !refDate) return null;
@@ -7242,9 +7409,15 @@ const engCalcOf = (eng) => {
   return { ...c, fycPct, mktPct, weightRate: wr, weighted: Math.round(first * wr), fyc: Math.round(first * fycPct / 100), mkt: Math.round(first * mktPct / 100), term, age };
 };
 // 單筆回報：商品費率與自動計算（選填；選了商品就自動算實收／加權／FYC／實領）
-const EngineFields = ({ eng, setEng, calc, form }) => {
+const EngineFields = ({ eng, setEng, calc, form, fxMap }) => {
   const p = ctFind(eng.code);
   const set = (patch) => setEng(prev => ({ ...prev, ...patch }));
+  const fxMonth = prevMonthOf(form.date);
+  const fxKnown = fxMap && fxMap[fxMonth];
+  useEffect(() => {
+    if (p && p.cur === 'USD' && !eng.fxMan && fxKnown && String(eng.fx) !== String(fxKnown)) set({ fx: String(fxKnown) });
+    // eslint-disable-next-line
+  }, [p && p.cur, fxKnown, eng.fxMan, eng.fx]);
   const inp = 'w-full rounded-xl px-3 py-2.5 text-[14px] outline-none bg-white/[0.06] border border-white/10';
   const lab = 'text-[11px] text-white/50 block mb-1';
   const variants = p ? Array.from(new Set(p.rows.map(r => r.v).filter(Boolean))) : [];
@@ -7266,7 +7439,7 @@ const EngineFields = ({ eng, setEng, calc, form }) => {
         <div><label className={lab}>投保（保險）年齡</label><input type="number" inputMode="numeric" className={inp} value={eng.age} onChange={e => set({ age: e.target.value })} /></div>
         <div><label className={lab}>繳別</label><select className={inp} value={eng.mode} onChange={e => set({ mode: e.target.value })}>{Object.entries(PAY_MODES).map(([k, v]) => <option key={k} value={k} className="text-gray-900">{v.label}</option>)}</select></div>
         <div><label className={lab}>每期保費{p && p.cur === 'USD' ? '（美元）' : '（元）'}</label><input type="number" inputMode="decimal" className={inp} value={eng.modal} onChange={e => set({ modal: e.target.value })} /></div>
-        {p && p.cur === 'USD' && <div><label className={lab}>匯率（臺銀發單前一月平均買入）</label><input type="number" inputMode="decimal" step="0.001" className={inp} value={eng.fx} onChange={e => { set({ fx: e.target.value }); try { localStorage.setItem('jf_fx_usd', e.target.value); } catch (x) { /* ignore */ } }} /></div>}
+        {p && p.cur === 'USD' && <div><label className={lab}>匯率（臺銀發單前一月平均買入）</label><input type="number" inputMode="decimal" step="0.001" className={inp} value={eng.fx} onChange={e => set({ fx: e.target.value, fxMan: true })} /><p className="text-[10.5px] text-white/45 mt-1">{fxKnown ? `${fxMonth} 臺銀月平均買入 ${fxKnown}（已自動帶入）` : `尚無 ${fxMonth} 的匯率，輸入後會存給全員共用`}</p></div>}
         {hasGroup && <div><label className={lab}>集體彙繳</label><select className={inp} value={eng.group} onChange={e => set({ group: Number(e.target.value) })}><option value={0} className="text-gray-900">否</option><option value={1} className="text-gray-900">5 人以上</option><option value={2} className="text-gray-900">30 人以上</option></select></div>}
         {variants.length > 0 && <div><label className={lab}>方案</label><select className={inp} value={eng.variant} onChange={e => set({ variant: e.target.value })}><option value="" className="text-gray-900">請選擇</option>{variants.map(v => <option key={v} value={v} className="text-gray-900">{v}</option>)}</select></div>}
       </div>
@@ -7283,6 +7456,7 @@ const EngineFields = ({ eng, setEng, calc, form }) => {
             <div><label className={lab}>行銷獎金 %</label><input type="number" step="0.1" className={inp} value={eng.mktPct === '' ? calc.mktPct : eng.mktPct} onChange={e => set({ mktPct: e.target.value })} /></div>
             <div><label className={lab}>加權係數</label><input type="number" step="0.01" className={inp} value={eng.wRate === '' ? calc.weightRate : eng.wRate} onChange={e => set({ wRate: e.target.value })} /></div>
           </div>
+          {p && p.cur === 'USD' && Number(eng.fx) > 0 && <p className="text-[11px] text-sky-200">美元 {Number(eng.modal || 0).toLocaleString()} × 匯率 {eng.fx} ＝ 台幣 {Math.round((Number(eng.modal) || 0) * Number(eng.fx)).toLocaleString()} / 期</p>}
           <p className="text-[10.5px] text-white/40">年繳保費約 {calc.annual.toLocaleString()} 元{eng.mode === 'month' ? '；月繳首月收 2 期、第 2 月 0、第 3 月起每月 1 期' : ''}。百分比可手動修正。行銷獎金 {calc.mkt.toLocaleString()} 元另計。</p>
         </div>
       )}
@@ -7673,6 +7847,20 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   const [form, setForm] = useState({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
   const [eng, setEng] = useState(EMPTY_ENG);
   const engCalc = useMemo(() => engCalcOf(eng), [eng]);
+  const [fxMap, setFxMap] = useState({});
+  useEffect(() => { const u = onSnapshot(doc(db, 'settings', 'fx_usd'), sn => setFxMap(sn.exists() ? (sn.data().rates || {}) : {})); return () => u(); }, []);
+  const [shotItems, setShotItems] = useState([]);
+  const shotCtx = useRef({});
+  const keepRef = useRef(false);
+  const chainPolicy = useRef('');
+  const pickItem = (it, ctx = shotCtx.current) => setEng(prev => ({ ...EMPTY_ENG, birthday: ctx.birthday || prev.birthday || '', age: ctx.age || prev.age || '', mode: ctx.mode || prev.mode || 'year', code: it.code, term: it.term, modal: it.modal, fx: (ctx.cur === 'USD' || (ctFind(it.code) || {}).cur === 'USD') ? (prev.fx || (() => { try { return localStorage.getItem('jf_fx_usd') || ''; } catch (x) { return ''; } })()) : '' }));
+  const applyShot = (res) => {
+    shotCtx.current = res;
+    if (res.name) setForm(f => ({ ...f, insuredName: res.name }));
+    setShotItems(res.items);
+    if (res.items[0]) pickItem(res.items[0], res);
+    else setEng(prev => ({ ...prev, birthday: res.birthday || prev.birthday, age: res.age || prev.age, mode: res.mode || prev.mode }));
+  };
   // 選了商品就自動帶入首期實收、類型與商品名稱
   useEffect(() => {
     if (!engCalc) return;
@@ -7724,7 +7912,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.agentId || !form.premium || !user) return;
-    if (duplicateRecord) {
+    if (duplicateRecord && !(chainPolicy.current && chainPolicy.current === form.policyNumber)) {
       const confirmed = window.confirm(`保單號碼「${form.policyNumber}」已經有一筆紀錄（${duplicateRecord.agentName} · ${duplicateRecord.date}），確定要繼續新增嗎？`);
       if (!confirmed) return;
     }
@@ -7749,15 +7937,33 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
         });
       } else if (editingId) { recordData.product_code = ''; }
 
+      if (engCalc && engCalc.p && engCalc.p.cur === 'USD' && Number(eng.fx) > 0) {
+        const fm = prevMonthOf(form.date);
+        if (!fxMap[fm]) { try { await setDoc(doc(db, 'settings', 'fx_usd'), { rates: { [fm]: Number(eng.fx) } }, { merge: true }); } catch (e) { console.error(e); } }
+      }
       if (editingId) {
         await updateDoc(doc(db, 'case_record', editingId), recordData);
         setEditingId(null);
       } else {
         await addDoc(collection(db, 'case_record'), { ...recordData, status: '受理中' });
+        if (form.insuredName) { try { await ensureCustomerAndBirthday({ ownerId: form.agentId, name: form.insuredName, birthday: eng.birthday }); } catch (e) { console.error('建立客戶/生日提醒失敗', e); } }
         const typeInfo = PRODUCT_MAPPING[form.typeCode] || PRODUCT_MAPPING['ah_general'];
         let weighted = parseInt(form.premium) * typeInfo.rate;
-        setCelebration({ product: form.product, weighted: Math.round(weighted) });
+        if (engCalc) weighted = engCalc.weighted;
+        if (!keepRef.current) setCelebration({ product: form.product, weighted: Math.round(weighted) });
       }
+      if (keepRef.current && !editingId) {
+        keepRef.current = false;
+        chainPolicy.current = form.policyNumber;
+        const code = engCalc && engCalc.p ? engCalc.p.code : eng.code;
+        const rest = shotItems.filter(x => x.code !== code);
+        setShotItems(rest);
+        setForm(f => ({ ...f, product: '', typeCode: 'ah_general', premium: '', isESG: false }));
+        if (rest[0]) pickItem(rest[0]); else setEng(prev => ({ ...EMPTY_ENG, birthday: prev.birthday, age: prev.age, mode: prev.mode, fx: prev.fx }));
+        return;
+      }
+      chainPolicy.current = '';
+      setShotItems([]);
       setForm({ agentId: '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() });
       setEng(EMPTY_ENG);
       setShowSheet(false);
@@ -7804,7 +8010,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
       isESG: record.isESG||false, 
       date: record.date 
     });
-    setEng(record.productCode ? { ...EMPTY_ENG, code: record.productCode, term: String(record.term ?? ''), age: String(record.age ?? ''), birthday: record.birthday || '', group: record.group || 0, variant: record.variant || '', mode: record.payMode || 'year', modal: String(record.modalOrig || ''), fx: record.currency === 'USD' ? String(record.fx || '') : '', fycPct: record.fycPct ?? '', mktPct: record.mktPct ?? '', wRate: record.weightRate ?? '' } : EMPTY_ENG);
+    setEng(record.productCode ? { ...EMPTY_ENG, code: record.productCode, term: String(record.term ?? ''), age: String(record.age ?? ''), birthday: record.birthday || '', group: record.group || 0, variant: record.variant || '', mode: record.payMode || 'year', modal: String(record.modalOrig || ''), fx: record.currency === 'USD' ? String(record.fx || '') : '', fxMan: true, fycPct: record.fycPct ?? '', mktPct: record.mktPct ?? '', wRate: record.weightRate ?? '' } : EMPTY_ENG);
     setShowSheet(true);
     window.scrollTo({top:0, behavior:'smooth'});
   };
@@ -7817,8 +8023,8 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
     } catch(e) { console.error(e); }
   };
 
-  const closeSheet = () => { setShowSheet(false); setEditingId(null); setEng(EMPTY_ENG); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); };
-  const openAdd = () => { setEditingId(null); setEng(EMPTY_ENG); setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); setShowSheet(true); };
+  const closeSheet = () => { setShowSheet(false); setEditingId(null); setEng(EMPTY_ENG); setShotItems([]); chainPolicy.current = ''; keepRef.current = false; setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); };
+  const openAdd = () => { setEditingId(null); setEng(EMPTY_ENG); setShotItems([]); chainPolicy.current = ''; keepRef.current = false; setForm({ agentId: loggedInUser ? loggedInUser.id : '', policyNumber: '', insuredName: '', product: '', typeCode: 'ah_general', premium: '', isESG: false, date: getTodayDate() }); setShowSheet(true); };
   const fld = 'w-full rounded-2xl px-4 py-3 text-[15px] outline-none';
 
   return (
@@ -7835,17 +8041,19 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
               </div>
             </div>
             <div className="space-y-3">
+              {!editingId && <ShotReader onParsed={applyShot} items={shotItems} onPick={pickItem} />}
               <div><label className="text-[11px] text-white/50 block mb-1">業務同仁</label><select className={fld} value={form.agentId} onChange={e => setForm({ ...form, agentId: e.target.value })} required><option value="">請選擇業務同仁</option>{team.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div>
               <div><label className="text-[11px] text-white/50 block mb-1">成交日期</label><input type="date" className={fld} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></div>
               <div><label className="text-[11px] text-white/50 block mb-1">保單號碼</label><input type="text" className={fld} value={form.policyNumber} onChange={e => setForm({ ...form, policyNumber: e.target.value })} required />{duplicateRecord && <p className="text-[12px] text-rose-300 font-bold mt-1">⚠ 此保單號碼已存在（{duplicateRecord.agentName} · {duplicateRecord.date}）</p>}</div>
               <div><label className="text-[11px] text-white/50 block mb-1">被保人</label><input type="text" className={fld} value={form.insuredName} onChange={e => setForm({ ...form, insuredName: e.target.value })} required /></div>
               <div><label className="text-[11px] text-white/50 block mb-1">商品名稱</label><input type="text" className={fld} value={form.product} onChange={e => setForm({ ...form, product: e.target.value })} required /></div>
               <div><label className="text-[11px] text-white/50 block mb-1">類型</label><select className={fld} value={form.typeCode} onChange={e => setForm({ ...form, typeCode: e.target.value })} required>{PRODUCT_TYPES_OPTIONS.map(t => <option key={t.code} value={t.code}>{t.label}</option>)}</select></div>
-              <EngineFields eng={eng} setEng={setEng} calc={engCalc} form={form} />
+              <EngineFields eng={eng} setEng={setEng} calc={engCalc} form={form} fxMap={fxMap} />
               <div><label className="text-[11px] text-white/50 block mb-1">保費</label><input type="number" inputMode="numeric" className={fld} value={form.premium} onChange={e => setForm({ ...form, premium: e.target.value })} required /></div>
               <label className="flex items-center gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 px-4 py-3"><Leaf size={16} className="text-emerald-300" /><span className="text-[13px] font-bold text-emerald-200">ESG 專案（僅競賽業績 ×1.05）</span><input type="checkbox" checked={form.isESG} onChange={e => setForm({ ...form, isESG: e.target.checked })} className="ml-auto w-5 h-5" /></label>
             </div>
-            <button type="submit" disabled={submitting} className="w-full mt-5 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 font-bold text-[15px] disabled:opacity-50">{submitting ? '儲存中…' : (editingId ? '更新' : '新增')}</button>
+            {!editingId && shotItems.length > 1 && <button type="submit" onClick={() => { keepRef.current = true; }} disabled={submitting} className="w-full mt-5 py-3 rounded-2xl bg-white/[0.1] border border-white/15 font-bold text-[14px] disabled:opacity-50">儲存並填下一個商品（同保單）</button>}
+            <button type="submit" onClick={() => { keepRef.current = false; }} disabled={submitting} className="w-full mt-3 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-500 font-bold text-[15px] disabled:opacity-50">{submitting ? '儲存中…' : (editingId ? '更新' : '新增')}</button>
           </form>
         </div>
       </ModalPortal>)}
@@ -16275,7 +16483,7 @@ const TeamTargetBoard = ({ team, activities, records, rootName }) => {
 };
 
 // --- 首頁：個人目標 + 優培（直接放在主畫面）---
-const HomeGoalsQuality = ({ loggedInUser, records, activities }) => {
+const HomeGoalsQuality = ({ loggedInUser, records, activities, team }) => {
   const month = getCurrentMonth();
   const [goals, setGoals] = useState(PERSONAL_GOALS_DEFAULT);
   const [form, setForm] = useState(PERSONAL_GOALS_DEFAULT);
@@ -16289,9 +16497,10 @@ const HomeGoalsQuality = ({ loggedInUser, records, activities }) => {
   useEffect(() => { setGoals(eff.goals); setForm(eff.goals); }, [eff.goals]);
   const formPlan = useMemo(() => computeActivityPlan({ goals: form, month }), [form, month]);
 
+  const incModel = useIncomeModel(records, team, month.slice(0, 4));
   const myRecords = useMemo(() => (records || []).filter(r => r.agentId === loggedInUser.id && (r.date || '').startsWith(month)), [records, loggedInUser.id, month]);
   const sales = myRecords.reduce((s, r) => s + (goals.salesBasis === 'premium' ? (r.premium || 0) : (r.weighted || 0)), 0);
-  const income = myRecords.filter(r => (r.status || '已發單') === '已發單').reduce((s, r) => s + recFYC(r), 0);
+  const income = incModel.total(loggedInUser.id, month);
   const recruit = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitRegistered || 0), 0);
   const examN = (activities || []).filter(a => a.agentId === loggedInUser.id && a.month === month).reduce((s, a) => s + (a.recruitExam || 0), 0);
   const pct = (a, t) => t > 0 ? Math.min(100, Math.round(a / t * 100)) : 0;
@@ -16658,7 +16867,7 @@ const TodayHome = ({ loggedInUser, activities, team, records, isTeamScheduleView
       </div>
     </div>
     <div className="contents md:flex md:flex-col md:gap-3 md:min-h-0 md:overflow-y-auto no-scrollbar">
-      <div className="order-3 md:order-none"><HomeGoalsQuality loggedInUser={loggedInUser} records={records} activities={activities} /></div>
+      <div className="order-3 md:order-none"><HomeGoalsQuality loggedInUser={loggedInUser} records={records} activities={activities} team={team} /></div>
       <div className="order-4 md:order-none"><HomeTodoCard loggedInUser={loggedInUser} /></div>
     </div>
     <div className="contents md:flex md:flex-col md:gap-3 md:min-h-0">
@@ -18905,7 +19114,7 @@ const CalendarPage = ({ loggedInUser, customers, scheduleEvents, team, recurring
                   <div>
                     <p className="font-bold text-gray-900 text-sm">{rule.title}</p>
                     <p className="text-xs text-gray-400">
-                      {rule.frequency === 'weekly' ? `每週${WEEKDAY_OPTIONS.find(w => w.value === rule.dayOfWeek)?.label || ''}` : `每月${WEEK_OF_MONTH_OPTIONS.find(w => w.value === rule.weekOfMonth)?.label || ''}${WEEKDAY_OPTIONS.find(w => w.value === rule.dayOfWeekForMonthly)?.label || ''}`}
+                      {rule.frequency === 'yearly' ? `每年 ${String(rule.monthDay || '').replace('-', '/')}` : rule.frequency === 'weekly' ? `每週${WEEKDAY_OPTIONS.find(w => w.value === rule.dayOfWeek)?.label || ''}` : `每月${WEEK_OF_MONTH_OPTIONS.find(w => w.value === rule.weekOfMonth)?.label || ''}${WEEKDAY_OPTIONS.find(w => w.value === rule.dayOfWeekForMonthly)?.label || ''}`}
                       {rule.startTime ? ` ${rule.startTime}${rule.endTime ? '-' + rule.endTime : ''}` : ''} · 參與 {rule.participantIds.length} 人
                     </p>
                   </div>
