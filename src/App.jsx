@@ -704,7 +704,7 @@ const calcCase = ({ code, term, age, g, v, mode, modal, fx }) => {
 
 const addMonthsDate = (ds, n) => { const [y, m, dd] = ds.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`; };
 // 每筆案件的 FYC：有新費率表的案件用 fycPct，舊案件用舊的概估轉換率；一律乘 1.1（實領＝FYC×1.1，所有獎金制度通用）
-const recFYCraw = (r) => (r.fycPct != null) ? (r.premium || 0) * r.fycPct / 100 : recFYC(r);
+const recFYCraw = (r) => (r.fycPct != null) ? (r.premium || 0) * r.fycPct / 100 : (r.premium || 0) * (PRODUCT_MAPPING[r.typeCode]?.commissionRate || 0);
 const recFYC = (r) => recFYCraw(r) * FYC_MULT;
 const recMkt = (r) => (r.premium || 0) * (r.mktPct || 0) / 100;
 const recFYCM = (r) => recFYC(r) + recMkt(r); // 優培等「FYC＋行銷獎金」門檻用
