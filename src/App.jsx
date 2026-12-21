@@ -563,7 +563,7 @@ addP('HWHI', '南山人壽日溢美滿住院日額終身保險', 'AH', 'TWD', [_
 addP('HPCHI2', '南山人壽全心溢靠2醫療保險', 'AH', 'TWD', [
   ..._v([_R(10, [0, 60], 0, 25, 3, 3, 3, 3, 3), _R(10, [0, 60], 1, 20, 3, 3, 3, 3, 3), _R(20, [0, 50], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 50], 1, 35, 10, 5, 5, 5, 5)], '平準費率'),
   ..._v([_R(10, [0, 60], 0, 25, 3, 3, 3, 3, 3), _R(20, [0, 50], 0, 40, 10, 5, 5, 5, 5)], '降階費率')]);
-addP('HPSI3', '南山人壽手護百手術醫療終身保險', 'AH', 'TWD', [
+addP('HPSI3', '南山人壽手護溢百手術醫療終身保險', 'AH', 'TWD', [
   _R(10, [0, 49], 0, 30, 3, 3, 3, 3, 3), _R(10, [50, 55], 0, 25, 3, 3, 3, 3, 3), _R(10, [56, 70], 0, 20, 3, 3, 3, 3, 3), _R(10, [0, 49], 1, 25, 3, 3, 3, 3, 3), _R(10, [50, 55], 1, 20, 3, 3, 3, 3, 3), _R(10, [56, 70], 1, 15, 3, 3, 3, 3, 3),
   _R(20, [0, 49], 0, 50, 10, 5, 5, 5, 5), _R(20, [50, 55], 0, 45, 10, 5, 5, 5, 5), _R(20, [56, 65], 0, 40, 10, 5, 5, 5, 5), _R(20, [0, 49], 1, 45, 10, 5, 5, 5, 5), _R(20, [50, 55], 1, 40, 10, 5, 5, 5, 5), _R(20, [56, 65], 1, 35, 10, 5, 5, 5, 5)]);
 addP('HPHI2', '南山人壽溢心守護2醫療保險', 'AH', 'TWD', [
@@ -7174,11 +7174,12 @@ const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
     const f = flows.filter(x => x.month === mo);
     const org = orgMonthly ? (orgMonthly.find(m => m.month === mo)?.total || 0) : 0;
     const r = { mo, f, prem: sumK(f, 'premium'), w: sumK(f, 'weighted'), fycRaw: sumK(f, 'fycRaw'), fyc: sumK(f, 'fyc'), mkt: sumK(f, 'mkt'), renew: sumK(f, 'renew'), org };
-    r.qual = model.parts(agentId, mo).quality;
-    r.total = r.fyc + r.mkt + r.renew + r.org + r.qual;
+    const pp = model.parts(agentId, mo);
+    r.qual = pp.quality; r.ex = pp; r.orgX = pp.orgExtra;
+    r.total = r.fyc + r.mkt + r.renew + r.org + r.qual + r.orgX;
     return r;
   });
-  const tot = rows.reduce((a, r) => ({ prem: a.prem + r.prem, w: a.w + r.w, fycRaw: a.fycRaw + r.fycRaw, fyc: a.fyc + r.fyc, mkt: a.mkt + r.mkt, renew: a.renew + r.renew, org: a.org + r.org, qual: a.qual + r.qual, total: a.total + r.total }), { prem: 0, w: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: 0, org: 0, qual: 0, total: 0 });
+  const tot = rows.reduce((a, r) => ({ prem: a.prem + r.prem, w: a.w + r.w, fycRaw: a.fycRaw + r.fycRaw, fyc: a.fyc + r.fyc, mkt: a.mkt + r.mkt, renew: a.renew + r.renew, org: a.org + r.org, qual: a.qual + r.qual, orgX: a.orgX + r.orgX, total: a.total + r.total }), { prem: 0, w: 0, fycRaw: 0, fyc: 0, mkt: 0, renew: 0, org: 0, qual: 0, orgX: 0, total: 0 });
   const n = (v) => Math.round(v).toLocaleString();
   const cur = rows.find(r => r.mo === openMo);
   const pending = (recordsAll || []).filter(r => !r._inst && String(r.agentId) === String(agentId) && (r.status || '已發單') !== '已發單');
@@ -7199,19 +7200,30 @@ const IncomeDetail = ({ recordsAll, team, loggedInUser, month }) => {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px] tabular-nums">
-            <thead><tr className="border-b border-white/10"><th className="py-2 px-2 text-left font-bold text-white/55">月份</th><th className={th}>實收保費</th><th className={th}>加權保費</th><th className={th}>FYC</th><th className={th}>實領×1.1</th><th className={th}>行銷獎金</th><th className={th}>續年度</th><th className={th}>組織津貼</th><th className={th}>優培</th><th className={th}>合計</th></tr></thead>
+            <thead><tr className="border-b border-white/10"><th className="py-2 px-2 text-left font-bold text-white/55">月份</th><th className={th}>實收保費</th><th className={th}>加權保費</th><th className={th}>FYC</th><th className={th}>實領×1.1</th><th className={th}>行銷獎金</th><th className={th}>續年度</th><th className={th}>組織津貼</th><th className={th}>組織獎金</th><th className={th}>優培</th><th className={th}>合計</th></tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.mo} onClick={() => setOpenMo(r.mo)} className={`border-b border-white/[0.06] cursor-pointer text-right ${openMo === r.mo ? 'bg-blue-500/15' : 'hover:bg-white/[0.04]'}`}>
-                  <td className="py-2 px-2 text-left font-bold">{Number(r.mo.slice(5))} 月</td><td className="px-2">{r.prem ? n(r.prem) : '—'}</td><td className="px-2">{r.w ? n(r.w) : '—'}</td><td className="px-2">{r.fycRaw ? n(r.fycRaw) : '—'}</td><td className="px-2">{r.fyc ? n(r.fyc) : '—'}</td><td className="px-2">{r.mkt ? n(r.mkt) : '—'}</td><td className="px-2">{r.renew ? n(r.renew) : '—'}</td><td className="px-2">{r.org ? n(r.org) : '—'}</td><td className="px-2">{r.qual ? n(r.qual) : '—'}</td><td className="px-2 font-bold text-amber-300">{r.total ? n(r.total) : '—'}</td>
+                  <td className="py-2 px-2 text-left font-bold">{Number(r.mo.slice(5))} 月</td><td className="px-2">{r.prem ? n(r.prem) : '—'}</td><td className="px-2">{r.w ? n(r.w) : '—'}</td><td className="px-2">{r.fycRaw ? n(r.fycRaw) : '—'}</td><td className="px-2">{r.fyc ? n(r.fyc) : '—'}</td><td className="px-2">{r.mkt ? n(r.mkt) : '—'}</td><td className="px-2">{r.renew ? n(r.renew) : '—'}</td><td className="px-2">{r.org ? n(r.org) : '—'}</td><td className="px-2">{r.orgX ? n(r.orgX) : '—'}</td><td className="px-2">{r.qual ? n(r.qual) : '—'}</td><td className="px-2 font-bold text-amber-300">{r.total ? n(r.total) : '—'}</td>
                 </tr>
               ))}
-              <tr className="text-right font-bold"><td className="py-2 px-2 text-left">全年</td><td className="px-2">{n(tot.prem)}</td><td className="px-2">{n(tot.w)}</td><td className="px-2">{n(tot.fycRaw)}</td><td className="px-2">{n(tot.fyc)}</td><td className="px-2">{n(tot.mkt)}</td><td className="px-2">{n(tot.renew)}</td><td className="px-2">{n(tot.org)}</td><td className="px-2">{n(tot.qual)}</td><td className="px-2 text-amber-300">{n(tot.total)}</td></tr>
+              <tr className="text-right font-bold"><td className="py-2 px-2 text-left">全年</td><td className="px-2">{n(tot.prem)}</td><td className="px-2">{n(tot.w)}</td><td className="px-2">{n(tot.fycRaw)}</td><td className="px-2">{n(tot.fyc)}</td><td className="px-2">{n(tot.mkt)}</td><td className="px-2">{n(tot.renew)}</td><td className="px-2">{n(tot.org)}</td><td className="px-2">{n(tot.orgX)}</td><td className="px-2">{n(tot.qual)}</td><td className="px-2 text-amber-300">{n(tot.total)}</td></tr>
             </tbody>
           </table>
         </div>
         <p className="text-[11px] text-white/40 mt-2">只計「已發單」案件；月繳依發單日所在月起算（第 1 月收 2 期、第 2 月 0、第 3 月起每月 1 期）。受理中 {pending.length} 件，發單後預計再入帳約 {n(pendFyc)} 元（FYC×1.1＋行銷獎金）。未填費率的舊案件用舊的概估轉換率。</p>
       </div>
+      {cur && cur.orgX > 0 && (
+        <div className={box}>
+          <p className="text-[15px] font-bold mb-2">{Number(openMo.slice(5))} 月 組織獎金明細<span className="text-white/35 font-normal text-[12px] ml-2">合計 {n(cur.orgX)}</span></p>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            {[['half', '半年加發'], ['nurture', '增員培育獎金（季）'], ['recruit', '增員獎金'], ['dev', '組織發展獎金'], ['qr', '每季加權保費成效獎金'], ['tm', '區經理團隊成效獎金']].filter(([k]) => cur.ex[k] > 0).map(([k, l]) => (
+              <div key={k} className="rounded-2xl bg-white/[0.06] border border-white/10 px-3 py-2"><p className="text-[11px] text-white/50">{l}</p><p className="text-[16px] font-bold tabular-nums text-amber-300">{n(cur.ex[k])}</p></div>
+            ))}
+          </div>
+          <p className="text-[11px] text-white/40 mt-2">半年加發入 6、12 月；培育、每季成效、團隊成效入季末月（3/6/9/12）；增員獎金入新人合約後 6 個月窗口的結束月；組織發展獎金逐月。皆為依已發單資料與辦法費率的推算，正式金額以公司發放為準。</p>
+        </div>
+      )}
       {cur && (
         <div className={box}>
           <p className="text-[15px] font-bold mb-2">{Number(openMo.slice(5))} 月 案件算式<span className="text-white/35 font-normal text-[12px] ml-2">{cur.f.length} 筆</span></p>
@@ -7341,7 +7353,8 @@ const linesToText = (lines) => {
   });
   return rows.map(r => r.items.sort((a, b) => a.x0 - b.x0).map(x => x.t).join(' ')).join('\n');
 };
-const isRiderProduct = (p) => !!p && (/附約/.test(p.name) || ctTermFree(p));
+const isRiderProduct = (p) => !!p && /附約/.test(p.name);
+const prodLabel = (e, c) => { const code = (e && e.printed) || (c && c.p && c.p.code) || (e && e.code) || ''; const rider = c && c.p ? isRiderProduct(c.p) : false; return `${code}${(!rider && c && c.term > 0) ? ` ${c.term}年` : ''}`; };
 const numsInText = (str) => (String(str || '').replace(/(\d)\s*[,，]\s*(\d{3})/g, '$1,$2').replace(/(\d)[.．](\d{3})(?!\d)/g, '$1,$2').match(/\d[\d,]*/g) || []).map(x => Number(x.replace(/,/g, ''))).filter(n => !isNaN(n));
 // 依文字框座標還原商品列表：每個商品代號一列，同列由左到右的數字＝（集體人數）、（繳費年期）、保額、保費
 const parseRowsFromWords = (rawWords) => {
@@ -7369,7 +7382,7 @@ const parseRowsFromWords = (rawWords) => {
     const prem = nums.length ? nums[nums.length - 1] : 0;
     const amt = nums.length > 1 ? nums[nums.length - 2] : 0;
     const term = (!rider && nums.length >= 4 && nums[1] >= 0 && nums[1] <= 30) ? nums[1] : null;
-    items.push({ code: c.p.code, name: c.p.name, rider, term: term != null ? String(term) : '', amount: amt, modal: prem >= 100 ? String(prem) : '', line: band.map(w => w.t).join(' ') });
+    items.push({ code: c.p.code, printed: c.tok, name: c.p.name, rider, term: term != null ? String(term) : '', amount: amt, modal: prem >= 100 ? String(prem) : '', line: band.map(w => w.t).join(' ') });
   });
   return { items, notes };
 };
@@ -7422,7 +7435,7 @@ const parseProposalText = (raw, words) => {
       if (!nums.some(n => n >= 100) && lines[li + 1]) nums = nums.concat(numsOf(lines[li + 1], '\u0000'));
       const term = nums.find(n => n >= 1 && n <= 30);
       const prem = [...nums].reverse().find(n => n >= 100);
-      out.items.push({ code: p.code, name: p.name, term: term != null ? String(term) : '', modal: prem != null ? String(prem) : '', line: line.trim() });
+      out.items.push({ code: p.code, printed: tok, name: p.name, term: term != null ? String(term) : '', modal: prem != null ? String(prem) : '', line: line.trim() });
     });
   });
   if (!out.items.length) out.note.push('沒有在文字中找到費率表內的商品代號');
@@ -7568,9 +7581,17 @@ const qualityBonusOf = (member, records, month) => {
   }
   return t;
 };
-// 收入模型：銷售（FYC×1.1）＋行銷獎金＋續年度＋組織津貼＋優培獎金，供首頁預估收入使用
+// 收入模型：銷售（FYC×1.1）＋行銷獎金＋續年度＋組織津貼＋優培獎金＋組織相關獎金（半年加發、增員培育、增員、組織發展、每季成效、團隊成效），供首頁預估收入使用
 const useIncomeModel = (records, team, year) => {
-  const org = useMemo(() => { const out = {}; try { computeOrgAllowances({ team, records, year: Number(year) }).forEach(x => { const o = out[String(x.m.id)] = {}; (x.monthly || []).forEach(mm => { o[mm.month] = mm.total || 0; }); }); } catch (e) { /* ignore */ } return out; }, [team, records, year]);
+  const { org, extra } = useMemo(() => {
+    const out = {}; let ex = {};
+    try {
+      const oa = computeOrgAllowances({ team, records, year: Number(year) });
+      oa.forEach(x => { const o = out[String(x.m.id)] = {}; (x.monthly || []).forEach(mm => { o[mm.month] = mm.total || 0; }); });
+      ex = computeOrgExtraIncome({ team, records, year: Number(year), orgAllowances: oa });
+    } catch (e) { console.warn('income model', e); }
+    return { org: out, extra: ex };
+  }, [team, records, year]);
   return useMemo(() => {
     const cache = {};
     const flowsOf = (id) => cache[id] || (cache[id] = incomeFlows(records, id));
@@ -7580,10 +7601,13 @@ const useIncomeModel = (records, team, year) => {
       const o = (org[String(id)] || {})[month] || 0;
       const member = (team || []).find(m => String(m.id) === String(id));
       let quality = 0; try { quality = qualityBonusOf(member, records, month); } catch (e) { /* ignore */ }
-      return { sales, mkt, renew, org: o, quality, total: sales + mkt + renew + o + quality };
+      const ex = (extra[String(id)] || {})[month] || {};
+      const half = ex.half || 0, nurture = ex.nurture || 0, recruit = ex.recruit || 0, dev = ex.dev || 0, qr = ex.qr || 0, tm = ex.tm || 0;
+      const orgExtra = half + nurture + recruit + dev + qr + tm;
+      return { sales, mkt, renew, org: o, quality, half, nurture, recruit, dev, qr, tm, orgExtra, total: sales + mkt + renew + o + quality + orgExtra };
     };
     return { parts, total: (id, month) => Math.round(parts(id, month).total) };
-  }, [records, team, org]);
+  }, [records, team, org, extra]);
 };
 // 保險年齡（南山：足歲＋超過 6 個月加 1 歲）
 const insuranceAge = (birthday, refDate) => {
@@ -7597,7 +7621,7 @@ const insuranceAge = (birthday, refDate) => {
   const hasDays = (d > 0) || (d < 0);
   return y + ((m > 6 || (m === 6 && hasDays)) ? 1 : 0);
 };
-const EMPTY_ENG = { code: '', term: '', age: '', birthday: '', group: 0, variant: '', mode: 'year', modal: '', fx: '', fycPct: '', mktPct: '', wRate: '', mainProduct: '' };
+const EMPTY_ENG = { printed: '', code: '', term: '', age: '', birthday: '', group: 0, variant: '', mode: 'year', modal: '', fx: '', fycPct: '', mktPct: '', wRate: '', mainProduct: '' };
 const engCalcOf = (eng) => {
   if (!eng || !eng.code || !ctFind(eng.code)) return null;
   const term = ctTermFree(ctFind(eng.code)) ? -1 : (eng.term === '' ? NaN : Number(eng.term)), age = eng.age === '' ? NaN : Number(eng.age);
@@ -8055,7 +8079,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   const shotCtx = useRef({});
   const keepRef = useRef(false);
   const chainPolicy = useRef('');
-  const pickItem = (it, ctx = shotCtx.current) => setEng(prev => ({ ...EMPTY_ENG, birthday: ctx.birthday || prev.birthday || '', age: ctx.age || prev.age || '', mode: ctx.mode || prev.mode || 'year', code: it.code, term: it.term, modal: it.modal, fx: (ctx.cur === 'USD' || (ctFind(it.code) || {}).cur === 'USD') ? (prev.fx || (() => { try { return localStorage.getItem('jf_fx_usd') || ''; } catch (x) { return ''; } })()) : '' }));
+  const pickItem = (it, ctx = shotCtx.current) => { setForm(f => ({ ...f, product: '' })); setEng(prev => ({ ...EMPTY_ENG, birthday: ctx.birthday || prev.birthday || '', age: ctx.age || prev.age || '', mode: ctx.mode || prev.mode || 'year', printed: it.printed || '', code: it.code, term: it.term, modal: it.modal, fx: (ctx.cur === 'USD' || (ctFind(it.code) || {}).cur === 'USD') ? (prev.fx || (() => { try { return localStorage.getItem('jf_fx_usd') || ''; } catch (x) { return ''; } })()) : '' })); };
   const applyShot = (res) => {
     shotCtx.current = res;
     setPolicyNos({});
@@ -8067,9 +8091,9 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
   // 選了商品就自動帶入首期實收、類型與商品名稱
   useEffect(() => {
     if (!engCalc) return;
-    setForm(f => ({ ...f, premium: engCalc.first > 0 ? String(engCalc.first) : f.premium, typeCode: legacyTypeOf(engCalc.p ? engCalc.p.line : 'RP', engCalc.term), product: f.product || (engCalc.p ? `${engCalc.p.code} ${engCalc.p.name}` : f.product) }));
+    setForm(f => ({ ...f, premium: engCalc.first > 0 ? String(engCalc.first) : f.premium, typeCode: legacyTypeOf(engCalc.p ? engCalc.p.line : 'RP', engCalc.term), product: f.product || prodLabel(eng, engCalc) }));
     // eslint-disable-next-line
-  }, [engCalc?.first, engCalc?.term, engCalc?.p?.code]);
+  }, [engCalc?.first, engCalc?.term, engCalc?.p?.code, eng.printed]);
   const [submitting, setSubmitting] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
   const [isBatchOpen, setIsBatchOpen] = useState(false);
@@ -8226,7 +8250,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
     } catch(e) { console.error(e); }
   };
 
-  const itemEng = (it) => (engCalc && engCalc.p && engCalc.p.code === (ctFind(it.code) || {}).code) ? eng : { ...EMPTY_ENG, code: it.code, term: it.term, modal: it.modal, birthday: eng.birthday, age: eng.age, mode: eng.mode, fx: eng.fx || (fxMap[prevMonthOf(form.date)] ? String(fxMap[prevMonthOf(form.date)]) : ''), fxMan: true };
+  const itemEng = (it) => (engCalc && engCalc.p && engCalc.p.code === (ctFind(it.code) || {}).code) ? eng : { ...EMPTY_ENG, printed: it.printed || '', code: it.code, term: it.term, modal: it.modal, birthday: eng.birthday, age: eng.age, mode: eng.mode, fx: eng.fx || (fxMap[prevMonthOf(form.date)] ? String(fxMap[prevMonthOf(form.date)]) : ''), fxMan: true };
   const shotPreview = useMemo(() => shotItems.map(it => { const e = itemEng(it); const c = (e === eng) ? engCalc : engCalcOf(e); return { it, e, c }; }), [shotItems, eng, engCalc, fxMap, form.date]);
   const saveAll = async () => {
     if (!form.agentId || !user || !shotPreview.length) return;
@@ -8239,7 +8263,7 @@ const MobileSalesEntry = ({ team, records: recordsAll, loggedInUser, onAdd, onEd
       const skipped = []; let n = 0, w = 0;
       for (const { it, e, c } of shotPreview) {
         if (!c || !(c.first > 0)) { skipped.push(it.code); continue; }
-        const label = `${c.p.code} ${c.p.name}`;
+        const label = prodLabel(e, c);
         await addDoc(collection(db, 'case_record'), {
           amount: c.first, customer_name: form.insuredName, insurance_number: grpNo(it.grp || 0), is_esg: form.isESG, product_name: (e === eng && form.product) ? form.product : label,
           product_type: legacyTypeOf(c.p.line, c.term), transaction_date: Timestamp.fromDate(new Date(form.date)), user_id: form.agentId, created_at: new Date().toISOString(), status: '受理中',
@@ -14817,29 +14841,34 @@ const NURTURE_TIERS = [[300000, 0.20], [210000, 0.18], [150000, 0.16], [100000, 
 const nurtureRate = (total) => (NURTURE_TIERS.find(t => total >= t[0]) || [0, 0])[1];
 const recruitBonusAmount = (fyc) => fyc >= 50000 ? Math.min(25000, Math.round(fyc * 0.10)) : fyc >= 30000 ? Math.round(fyc * 0.05) : 0;
 
-const computeRecruitBonuses = ({ team, records, year, today }) => {
+const NON_PROJECT_NAMES = ['陳怡秀']; // 沒參訓過優培者才是非專案新人；有參訓或完訓都算專案新人
+const computeRecruitBonuses = ({ team, records, year, today, full = false }) => {
   const idx = buildOrgIndex(team);
   const agg = aggregateByAgentMonth(records);
   const issued = (records || []).filter(isIssuedRecord);
   // 一、增員獎金：115/7~12 簽約的新人，合約生效日起 6 個月內壽險＋意外險 FYC 達 30,000
   const newcomers = (team || []).filter(m => {
     const reg = m.promotionDates?.registered;
-    return reg && reg >= `${year}-07-01` && reg <= `${year}-12-31`;
+    return reg && reg >= `${full ? year - 1 : year}-07-01` && reg <= `${year}-12-31`;
   }).map(m => {
     const reg = m.promotionDates.registered;
     const end = new Date(reg); end.setMonth(end.getMonth() + 6);
     const endIso = end.toISOString().slice(0, 10);
     const fyc = issued.filter(r => String(r.agentId) === String(m.id) && r.date >= reg && r.date < endIso).reduce((s, r) => s + fycOfRecord(r), 0);
     const sup = nearestSupervisorOf(idx, m.id);
-    return { m, reg, endIso, fyc, amount: recruitBonusAmount(fyc), need: Math.max(0, 30000 - fyc), done: today >= endIso, receiver: sup?.name || '—' };
+    return { m, reg, endIso, endMonth: endIso.slice(0, 7), fyc, amount: recruitBonusAmount(fyc), need: Math.max(0, 30000 - fyc), done: today >= endIso, receiver: sup?.name || '—', recvId: sup?.id };
   });
   // 二、增員培育獎金（每季）：目標新人每季合計 FYC（＋行銷獎金）依級距，專案新人委任主任後以 1.5 倍計
-  const quarters = [{ label: '第 3 季（7~9 月）', months: [7, 8, 9] }, { label: '第 4 季（10~12 月）', months: [10, 11, 12] }].map(q => ({ ...q, months: q.months.map(n => `${year}-${String(n).padStart(2, '0')}`) }));
+  const quarters = (full
+    ? [{ label: '第 1 季（1~3 月）', months: [1, 2, 3] }, { label: '第 2 季（4~6 月）', months: [4, 5, 6] }, { label: '第 3 季（7~9 月）', months: [7, 8, 9] }, { label: '第 4 季（10~12 月）', months: [10, 11, 12] }]
+    : [{ label: '第 3 季（7~9 月）', months: [7, 8, 9] }, { label: '第 4 季（10~12 月）', months: [10, 11, 12] }]
+  ).map(q => ({ ...q, months: q.months.map(n => `${year}-${String(n).padStart(2, '0')}`) }));
   const nurture = quarters.map(q => {
     const byRecv = {};
     (team || []).forEach(m => {
-      const proj = m.qualityTalentStartMonth || '';
       const reg = m.promotionDates?.registered ? m.promotionDates.registered.slice(0, 7) : '';
+      // 專案新人＝有參訓或完訓優培者；未填優培期別的，除非名單內的非專案新人，一律以登錄月起算 24 個月
+      const proj = m.qualityTalentStartMonth || (!NON_PROJECT_NAMES.includes(m.name) && reg ? reg : '');
       const promo = m.promotionDates?.supervisor ? m.promotionDates.supervisor.slice(0, 7) : '';
       const npStart = reg ? ymAdd(reg, 1) : '';
       const rows = q.months.map(mo => {
@@ -14863,6 +14892,64 @@ const computeRecruitBonuses = ({ team, records, year, today }) => {
     return { ...q, list, total: list.reduce((s, g) => s + g.amount, 0) };
   });
   return { newcomers, nurture };
+};
+
+// ===== 首頁預估收入用：組織相關獎金（逐月入帳）=====
+// 半年加發→6、12 月；增員培育獎金／每季加權保費成效獎金／區經理團隊成效獎金→季末月（3/6/9/12）；增員獎金→6 個月窗口結束月；組織發展獎金→逐月
+const QR_ROLE_OF = (role) => role === '處經理' ? '區經理' : role === '新進業務主任' ? '業務主任' : role;
+const qrRateOf = (pct, roleKey) => {
+  const col = { '區經理': 1, '業務襄理': 2, '業務主任': 3 }[roleKey];
+  const hit = [[240, 0], [190, 1], [150, 2], [120, 3], [90, 4], [60, 5]].find(([p]) => pct >= p);
+  return hit && col ? QR_TABLE[hit[1]][col] : 0;
+};
+const computeOrgExtraIncome = ({ team, records, year, orgAllowances }) => {
+  const out = {};
+  const add = (id, mo, k, v) => { if (!id || !v) return; const a = (out[String(id)] = out[String(id)] || {}); const b = (a[mo] = a[mo] || {}); b[k] = (b[k] || 0) + v; };
+  const mk = (n) => `${year}-${String(n).padStart(2, '0')}`;
+  const idx = buildOrgIndex(team);
+  const agg = aggregateByAgentMonth(records);
+  // 1) 半年加發
+  (orgAllowances || []).forEach(x => (x.half || []).forEach((h, i) => add(x.m.id, mk(i === 0 ? 6 : 12), 'half', h.total)));
+  // 2) 增員培育獎金（季末月）與增員獎金（6 個月窗口結束月）
+  const rb = computeRecruitBonuses({ team, records, year, today: getTodayDate(), full: true });
+  rb.nurture.forEach(q => { const endMo = q.months[q.months.length - 1]; q.list.forEach(g => add(g.recv.id, endMo, 'nurture', g.amount)); });
+  rb.newcomers.forEach(n => { if (n.recvId && n.endMonth.startsWith(String(year))) add(n.recvId, n.endMonth, 'recruit', n.amount); });
+  // 3) 組織發展獎金：輔導首次新委任襄理／區經理，單位月 FYC 達 22,000／28,000 → 單位 FYC × 10%，連 12 個月
+  (team || []).forEach(m => {
+    const pd = m.promotionDates || {};
+    [['asstManager', 22000], ['distManager', 28000]].forEach(([k, th]) => {
+      const d = pd[k]; if (!d) return;
+      const recv = nearestSupervisorOf(idx, m.id); if (!recv) return;
+      const gids = groupMemberIds(idx, m.id);
+      for (let i = 0; i < 12; i++) {
+        const mo = ymAdd(d.slice(0, 7), i);
+        if (!mo.startsWith(String(year))) continue;
+        const f = sumIds(agg, gids, mo, 'fyc');
+        if (f >= th) add(recv.id, mo, 'dev', Math.round(f * 0.1));
+      }
+    });
+  });
+  // 4) 每季加權保費成效獎金、區經理團隊成效獎金（季末月）
+  const sups = (team || []).filter(m => SUP_KEY(m.role));
+  for (let q = 0; q < 4; q++) {
+    const months = [1, 2, 3].map(i => mk(q * 3 + i)), endMo = months[2];
+    const qrAmt = {};
+    sups.forEach(sv => {
+      const key = QR_ROLE_OF(sv.role), target = QR_TARGET[key];
+      if (!target) return;
+      const ids = getDistrictMembers(team, sv.name).map(x => String(x.id));
+      const w = months.reduce((t, mo) => t + sumIds(agg, ids, mo, 'weighted'), 0);
+      const amt = Math.round(w * qrRateOf(w / target * 100, key) / 100);
+      qrAmt[String(sv.id)] = amt;
+      add(sv.id, endMo, 'qr', amt);
+    });
+    sups.filter(sv => QR_ROLE_OF(sv.role) === '區經理').forEach(sv => {
+      const others = getDistrictMembers(team, sv.name).filter(x => SUP_KEY(x.role) && String(x.id) !== String(sv.id));
+      const G = 1 + others.length, R = others.filter(x => (qrAmt[String(x.id)] || 0) > 0).length;
+      if (R >= 2) add(sv.id, endMo, 'tm', (G >= 5 && R > G * 0.5) ? R * 3000 : R * 2000);
+    });
+  }
+  return out;
 };
 
 // --- 每月總覽「單位追蹤」：四星會／職級評量／組織津貼／增員獎金 ---

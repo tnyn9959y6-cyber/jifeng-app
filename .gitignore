@@ -22,3 +22,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+new-service-account.json
+backup-old-firestore.json
